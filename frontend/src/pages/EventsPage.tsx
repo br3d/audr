@@ -66,11 +66,15 @@ function tokenInfoMap(portfolio: PortfolioResponse | undefined): Map<string, Tok
   return m
 }
 
+// decimal.js defaults to 20 significant digits, which silently rounds a
+// 78-digit uint256 — scale with enough precision to stay exact.
+const ExactDecimal = Decimal.clone({ precision: 100 })
+
 function scaledAmount(raw: string, token: TokenInfo | undefined): string | null {
   if (!token || token.decimals === null) return null
   try {
-    const scaled = new Decimal(raw)
-      .div(new Decimal(10).pow(token.decimals))
+    const scaled = new ExactDecimal(raw)
+      .div(new ExactDecimal(10).pow(token.decimals))
       .toDecimalPlaces(4, Decimal.ROUND_DOWN)
     return `${formatQuantity(scaled.toFixed())} ${token.symbol}`
   } catch {
@@ -150,7 +154,7 @@ function AllowanceRow({
 }) {
   const [open, setOpen] = useState(false)
   const revoked = !allowance.is_unlimited && isZeroAmount(allowance.raw_amount)
-  const scaled = scaledAmount(allowance.raw_amount, token)
+  const scaled = allowance.is_unlimited ? null : scaledAmount(allowance.raw_amount, token)
   const rawFormatted = formatRawAmount(allowance.raw_amount)
   const detailsId = `allowance-details-${allowance.wallet_id}-${allowance.token_address}-${allowance.spender_address ?? 'self'}`
 

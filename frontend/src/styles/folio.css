@@ -2046,6 +2046,9 @@ body {
 .wallet-grid {
   display: grid;
   gap: 12px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 /* ----------------------------------------------------------------
@@ -3036,4 +3039,23 @@ body {
 .allowance-details dd.allowance-raw {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* Etherscan links in the approvals table were browser-default blue on the dark card. */
+.table-folio a,
+.allowance-details a {
+  color: var(--text-secondary);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.table-folio a:hover,
+.allowance-details a:hover {
+  color: var(--text-primary);
+}
+
+/* The unlimited count stays readable on the active (accent-filled) tab. */
+.range-tab.active .badge-danger {
+  background: var(--danger);
+  color: #fff;
 }

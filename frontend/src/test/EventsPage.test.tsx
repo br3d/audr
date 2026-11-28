@@ -372,4 +372,39 @@ describe('EventsPage', () => {
     })
     await vi.waitFor(() => expect(container.textContent).toMatch(/no transfers yet/i))
   })
+
+  it('scales a limited allowance exactly and never scales an unlimited one', async () => {
+    mockFetchPortfolio.mockResolvedValue({
+      holdings: [
+        { wallet_id: 'w1', asset_id: 'a1', contract_address: ALLOWANCE_LIMITED.token_address, decimals: 6 },
+      ],
+      allocations: [{ asset_id: 'a1', symbol: 'USDT' }],
+    } as never)
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchEvents.mockResolvedValue(makeEventsResponse())
+    mockFetchAllowances.mockResolvedValue(
+      makeAllowancesResponse({
+        total: 2,
+        allowances: [
+          { ...ALLOWANCE_LIMITED, raw_amount: '123456789012345678901234567' },
+          ALLOWANCE_UNLIMITED,
+        ],
+      }),
+    )
+    ;({ container, root } = mountPage())
+
+    // 27 digits / 10^6 — beyond decimal.js's default 20-digit precision.
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain('123,456,789,012,345,678,901.234567'.slice(0, -2)),
+    )
+    for (const btn of Array.from(container.querySelectorAll('button')).filter(
+      (b) => b.textContent === 'Details',
+    )) {
+      await act(async () => {
+        btn.click()
+      })
+    }
+    const unlimitedDetails = container.querySelectorAll('.allowance-details')[1]
+    expect(unlimitedDetails.textContent).not.toContain('In token units')
+  })
 })
