@@ -1222,6 +1222,53 @@ body {
   border-color: rgba(239, 68, 68, 0.35);
 }
 
+.row-menu {
+  position: relative;
+  display: inline-block;
+}
+
+/* AUD-973: the ⋯ trigger stays at full strength so the action is findable at rest (AUD-535). */
+.row-menu-trigger {
+  color: var(--text-primary);
+  min-width: 32px;
+  font-size: var(--text-base, 1rem);
+  line-height: 1;
+}
+
+.row-menu-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 20;
+  min-width: 170px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-md);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.row-menu-item {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.row-menu-item:hover {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--danger);
+}
+
 .allocation-price-cell,
 .allocation-balance-cell {
   white-space: nowrap;

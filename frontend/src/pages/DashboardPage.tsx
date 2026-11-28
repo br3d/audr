@@ -240,7 +240,7 @@ export default function DashboardPage({ setPage }: Props) {
 
   const hasHoldings = data.holdings.length > 0
   const allExcluded = hasHoldings && data.holdings.every((h) => !h.included)
-  // Excluded assets are in `allocations` now (AUD-448), so the "Priced Assets"
+  // Excluded assets are in `allocations` now (AUD-448), so the "Assets With Known Price"
   // count and the news feed have to say `included` explicitly — an asset the
   // owner dropped is not one of their priced holdings and owes them no news.
   const pricedAllocations = data.allocations.filter((a) => a.included && a.value_usd !== null)
@@ -251,16 +251,20 @@ export default function DashboardPage({ setPage }: Props) {
 
   const historyChange = history24hQuery.data ? computeHistoryChange(history24hQuery.data.items) : null
 
+  // AUD-973: the two cards count different things and used to say so only
+  // implicitly. A *position* is one asset in one wallet (`holdings`); an
+  // *asset* is one token however many wallets hold it (`allocations`).
+  const uniqueAssetCount = data.allocations.filter((a) => a.included).length
   const trackedNote =
     data.holdings.length === 0
       ? 'No wallets tracked yet'
       : pricedCount === data.holdings.length
-        ? `All ${data.holdings.length} priced`
-        : `${pricedCount} of ${data.holdings.length} priced`
+        ? `All ${data.holdings.length} with a known price`
+        : `${pricedCount} of ${data.holdings.length} with a known price`
 
-  const pricedAssetsNote = data.balance_block_time
-    ? `as of ${formatShortDate(data.balance_block_time)}`
-    : 'No balance snapshot yet'
+  const pricedAssetsNote = `of ${uniqueAssetCount} unique ${uniqueAssetCount === 1 ? 'asset' : 'assets'} · ${
+    data.balance_block_time ? `as of ${formatShortDate(data.balance_block_time)}` : 'No balance snapshot yet'
+  }`
 
   const headerSubtitle = data.balance_block_time
     ? `Balances as of ${formatHuman(data.balance_block_time)}${
@@ -339,13 +343,20 @@ export default function DashboardPage({ setPage }: Props) {
         </section>
 
         <div className="metric-card metric-card-tech">
-          <div className="metric-label">Tracked Holdings</div>
+          <div className="metric-label" title="One asset held in one wallet counts as one position">
+            Wallet Positions
+          </div>
           <div className="metric-value metric-value-sm">{data.holdings.length}</div>
           <div className="metric-note">{trackedNote}</div>
         </div>
 
         <div className="metric-card metric-card-tech">
-          <div className="metric-label">Priced Assets</div>
+          <div
+            className="metric-label"
+            title="Unique tokens across all wallets that have a current USD price"
+          >
+            Assets With Known Price
+          </div>
           <div className="metric-value metric-value-sm">{pricedAllocations.length}</div>
           <div className="metric-note">{pricedAssetsNote}</div>
         </div>

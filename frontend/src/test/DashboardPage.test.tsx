@@ -379,7 +379,7 @@ describe('DashboardPage', () => {
           },
         ],
       })
-      expect(container.textContent).toMatch(/1 of 2 priced/i)
+      expect(container.textContent).toMatch(/1 of 2 with a known price/i)
       await unmount(container, root)
     })
 
@@ -1004,11 +1004,14 @@ describe('DashboardPage', () => {
       expect(container.textContent).toContain('$4,000.00')
 
       await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for OMG"]') as HTMLButtonElement).click()
+      })
+      await act(async () => {
         ;(container.querySelector('[aria-label="Exclude OMG"]') as HTMLButtonElement).click()
       })
 
       // The row is gone from the table — not badged and left in place.
-      expect(container.querySelector('[aria-label="Exclude OMG"]')).toBeNull()
+      expect(container.querySelector('[aria-label="Actions for OMG"]')).toBeNull()
       expect(container.textContent).not.toContain('Applies next snapshot')
 
       // The survivor is the whole portfolio now, and the headline agrees.
@@ -1054,7 +1057,7 @@ describe('DashboardPage', () => {
 
       // Back in the table with its share, and the total restored — the value
       // was never thrown away, so nothing had to be re-scanned.
-      expect(container.querySelector('[aria-label="Exclude OMG"]')).toBeTruthy()
+      expect(container.querySelector('[aria-label="Actions for OMG"]')).toBeTruthy()
       expect(container.textContent).toContain('$4,000.00')
       expect(container.textContent).toContain('75.00%')
 
@@ -1067,12 +1070,15 @@ describe('DashboardPage', () => {
       await flush()
 
       await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for OMG"]') as HTMLButtonElement).click()
+      })
+      await act(async () => {
         ;(container.querySelector('[aria-label="Exclude OMG"]') as HTMLButtonElement).click()
       })
       await flush()
 
       // Nothing was persisted, so the row and the total must not pretend otherwise.
-      expect(container.querySelector('[aria-label="Exclude OMG"]')).toBeTruthy()
+      expect(container.querySelector('[aria-label="Actions for OMG"]')).toBeTruthy()
       expect(container.textContent).toContain('$4,000.00')
 
       await unmount(container, root)
@@ -1084,6 +1090,9 @@ describe('DashboardPage', () => {
       await flush()
       const invalidate = vi.spyOn(qc, 'invalidateQueries')
 
+      await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for OMG"]') as HTMLButtonElement).click()
+      })
       await act(async () => {
         ;(container.querySelector('[aria-label="Exclude OMG"]') as HTMLButtonElement).click()
       })
@@ -1108,6 +1117,9 @@ describe('DashboardPage', () => {
       expect(rail().textContent).toContain('OMG')
       expect(rail().textContent).toContain('25.0%')
 
+      await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for OMG"]') as HTMLButtonElement).click()
+      })
       await act(async () => {
         ;(container.querySelector('[aria-label="Exclude OMG"]') as HTMLButtonElement).click()
       })

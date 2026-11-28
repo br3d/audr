@@ -187,6 +187,21 @@ describe('AllocationList', () => {
       await unmount(container, root)
     })
 
+    // AUD-973: the API sends full on-chain precision; the table shows a rounded
+    // amount and keeps the exact one in the tooltip.
+    it('rounds a full-precision quantity and keeps the exact value in the tooltip', async () => {
+      const { container, root } = render(
+        <AllocationList
+          onToggleExclude={noopToggle}
+          items={[makeItem({ quantity: '27213.000000000000000000', symbol: 'LIT' })]}
+        />,
+      )
+      const cell = container.querySelector('.allocation-quantity')!
+      expect(cell.textContent).toBe('27,213 LIT')
+      expect(cell.querySelector('[data-testid="quantity-value"]')?.getAttribute('title')).toBe('27213 LIT')
+      await unmount(container, root)
+    })
+
     it('shows "unknown" when quantity is null, never 0', async () => {
       const { container, root } = render(
         <AllocationList onToggleExclude={noopToggle} items={[makeItem({ quantity: null })]} />,
@@ -274,7 +289,7 @@ describe('AllocationList', () => {
 
     it('shows the amount plus a muted "unpriced" label instead of a value', async () => {
       const { container, root } = render(<AllocationList onToggleExclude={noopToggle} items={[unpriced]} />)
-      expect(container.querySelector('.allocation-quantity')!.textContent).toBe('5.0 XYZ')
+      expect(container.querySelector('.allocation-quantity')!.textContent).toBe('5 XYZ')
       expect(container.querySelector('.allocation-value')!.textContent).toBe('unpriced')
       await unmount(container, root)
     })
@@ -303,8 +318,17 @@ describe('AllocationList', () => {
   })
 
   describe('read-status badge', () => {
+    // AUD-973: a fresh read is the normal case — only exceptions get a badge.
+    it('renders no badge for a current read', async () => {
+      const { container, root } = render(
+        <AllocationList onToggleExclude={noopToggle} items={[makeItem({ read_status: 'ok' })]} />,
+      )
+      expect(container.querySelector('[aria-label="Read status: ok"]')).toBeNull()
+      expect(container.textContent).not.toContain('Current')
+      await unmount(container, root)
+    })
+
     it.each([
-      ['ok', 'Current'],
       ['stale', 'Stale'],
       ['error', 'Error'],
       ['pending', 'Pending'],
@@ -362,6 +386,9 @@ describe('AllocationList', () => {
         <AllocationList onToggleExclude={onToggleExclude} items={[makeItem({ symbol: 'ETH' })]} />,
       )
       await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for ETH"]') as HTMLButtonElement).click()
+      })
+      await act(async () => {
         ;(container.querySelector('[aria-label="Exclude ETH"]') as HTMLButtonElement).click()
       })
       expect(onToggleExclude).toHaveBeenCalledWith('eth', true)
@@ -370,18 +397,28 @@ describe('AllocationList', () => {
     })
 
     // AUD-535: the founder reported the button missing twice while it sat
-    // inside the asset cell — first hover-revealed, then dimmed. It belongs in
-    // a headed column of its own, rendered at rest with no hover state needed.
-    it('gives Exclude its own headed column, not a corner of the asset cell', async () => {
+    // inside the asset cell — first hover-revealed, then dimmed. AUD-973 moved
+    // the action into a ⋯ menu, but the trigger keeps its own headed column,
+    // rendered at rest with no hover state needed.
+    it('keeps the ⋯ trigger in its own headed column, not a corner of the asset cell', async () => {
       const { container, root } = render(
         <AllocationList onToggleExclude={noopToggle} items={[makeItem({ symbol: 'ETH' })]} />,
       )
       const headers = Array.from(container.querySelectorAll('thead th')).map((th) => th.textContent?.trim())
-      expect(headers).toEqual(['Asset', 'Price / 24h', 'Balance', 'Allocation', 'Actions'])
+      expect(headers).toEqual(['Asset', 'Price / 24h', 'Value / Amount', 'Allocation', 'Actions'])
 
-      const button = container.querySelector('[aria-label="Exclude ETH"]') as HTMLButtonElement
-      expect(button.closest('td')?.className).toContain('allocation-actions-cell')
-      expect(button.closest('.allocation-asset-cell')).toBeNull()
+      const trigger = container.querySelector('[aria-label="Actions for ETH"]') as HTMLButtonElement
+      expect(trigger.textContent).toBe('⋯')
+      expect(trigger.closest('td')?.className).toContain('allocation-actions-cell')
+      expect(trigger.closest('.allocation-asset-cell')).toBeNull()
+      // The action itself is behind the menu, not inline in every row.
+      expect(container.querySelector('[aria-label="Exclude ETH"]')).toBeNull()
+      await act(async () => {
+        trigger.click()
+      })
+      expect(container.querySelector('[role="menu"] [aria-label="Exclude ETH"]')?.textContent).toBe(
+        'Exclude from total',
+      )
       await unmount(container, root)
     })
   })
@@ -402,9 +439,17 @@ describe('AllocationList', () => {
       await unmount(container, root)
     })
 
-    it('shows a "filtered of total" count', async () => {
+    it('names what it counts: unique assets, "filtered of total" only while filtering', async () => {
       const { container, root } = render(<AllocationList onToggleExclude={noopToggle} items={ITEMS} />)
-      expect(container.textContent).toContain('2 of 2')
+      expect(container.textContent).toContain('2 assets')
+      expect(container.textContent).not.toContain('2 of 2')
+      const input = container.querySelector('input[aria-label="Filter allocations"]') as HTMLInputElement
+      const nativeSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+      await act(async () => {
+        nativeSetter?.call(input, 'usd')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(container.textContent).toContain('1 of 2 assets')
       await unmount(container, root)
     })
   })
@@ -543,14 +588,17 @@ describe('AllocationList', () => {
   describe('inline exclude (AUD-434)', () => {
     it('renders an Exclude button in each row', async () => {
       const { container, root } = render(<AllocationList onToggleExclude={noopToggle} items={ITEMS} />)
-      expect(container.querySelector('[aria-label="Exclude ETH"]')).toBeTruthy()
-      expect(container.querySelector('[aria-label="Exclude USDC"]')).toBeTruthy()
+      expect(container.querySelector('[aria-label="Actions for ETH"]')).toBeTruthy()
+      expect(container.querySelector('[aria-label="Actions for USDC"]')).toBeTruthy()
       await unmount(container, root)
     })
 
     it('clicking Exclude hands the toggle to its owner', async () => {
       const onToggleExclude = vi.fn().mockResolvedValue(undefined)
       const { container, root } = render(<AllocationList onToggleExclude={onToggleExclude} items={ITEMS} />)
+      await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for ETH"]') as HTMLButtonElement).click()
+      })
       const button = container.querySelector('[aria-label="Exclude ETH"]') as HTMLButtonElement
       await act(async () => {
         button.click()
@@ -562,11 +610,14 @@ describe('AllocationList', () => {
     it('shows an inline error and keeps the button when the request fails', async () => {
       const onToggleExclude = vi.fn().mockRejectedValue(new Error('network down'))
       const { container, root } = render(<AllocationList onToggleExclude={onToggleExclude} items={ITEMS} />)
+      await act(async () => {
+        ;(container.querySelector('[aria-label="Actions for ETH"]') as HTMLButtonElement).click()
+      })
       const button = container.querySelector('[aria-label="Exclude ETH"]') as HTMLButtonElement
       await act(async () => {
         button.click()
       })
-      expect(container.querySelector('[aria-label="Exclude ETH"]')).toBeTruthy()
+      expect(container.querySelector('[aria-label="Actions for ETH"]')).toBeTruthy()
       expect(container.querySelector('[role="alert"].allocation-row-error')).toBeTruthy()
       await unmount(container, root)
     })

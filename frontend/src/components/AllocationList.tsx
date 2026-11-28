@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Decimal } from 'decimal.js'
 import { useQuery } from '@tanstack/react-query'
 import { fetchAssets } from '../api/client'
 import type { AllocationItem, ReadStatus } from '../api/client'
 import AssetEmblem from './AssetEmblem'
 import MoneyValue from './MoneyValue'
+import QuantityValue from './QuantityValue'
 import { IconSearch } from './Icons'
 import { queryKeys } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
@@ -66,10 +67,15 @@ function sum(items: AllocationItem[], key: 'value_usd' | 'percentage'): string {
     .toFixed(2)
 }
 
+/**
+ * AUD-973: a fresh read is the normal case, so it gets no badge — a green
+ * "Current" on every row was noise that buried the rows that need attention.
+ * Only the exceptions are marked.
+ */
 function readBadge(status: ReadStatus) {
   switch (status) {
     case 'ok':
-      return <span className="badge badge-ok">Current</span>
+      return null
     case 'stale':
       return <span className="badge badge-stale">Stale</span>
     case 'error':
@@ -116,7 +122,9 @@ function AllocationRow({
               <span className="allocation-name">{item.name}</span>
               <span className="allocation-asset-sub">
                 <span className="allocation-symbol">{item.symbol}</span>
-                <span aria-label={`Read status: ${item.read_status}`}>{readBadge(item.read_status)}</span>
+                {item.read_status !== 'ok' && (
+                  <span aria-label={`Read status: ${item.read_status}`}>{readBadge(item.read_status)}</span>
+                )}
               </span>
             </div>
           </div>
@@ -134,7 +142,7 @@ function AllocationRow({
         </div>
         <div className="allocation-quantity">
           {item.quantity !== null ? (
-            `${item.quantity} ${item.symbol}`
+            <QuantityValue value={item.quantity} symbol={item.symbol} />
           ) : (
             <span className="text-muted">unknown</span>
           )}
@@ -150,22 +158,13 @@ function AllocationRow({
         )}
       </td>
       {/*
-        AUD-535: Exclude lives in its own column with a header, always at full
-        strength. It spent two redesigns inline in the asset cell — first
-        hover-only, then at 0.65 opacity — and both times the founder reported
-        it as missing. A control that drops an asset out of the total needs to
-        look like a control at rest.
+        AUD-535 put Exclude in a headed column at full strength after two
+        hidden placements read as a missing feature. AUD-973 moves the action
+        itself into a row menu so the table reads as data, but the ⋯ trigger
+        stays in that column, always visible — no hover needed, touch included.
       */}
       <td className="allocation-actions-cell">
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost allocation-exclude-btn"
-          onClick={onExclude}
-          disabled={excluding}
-          aria-label={`Exclude ${item.symbol}`}
-        >
-          {excluding ? 'Excluding…' : 'Exclude'}
-        </button>
+        <RowActionsMenu symbol={item.symbol} excluding={excluding} onExclude={onExclude} />
         {error !== null && (
           <p role="alert" className="text-danger allocation-row-error">
             {error}
@@ -173,6 +172,67 @@ function AllocationRow({
         )}
       </td>
     </tr>
+  )
+}
+
+function RowActionsMenu({
+  symbol,
+  excluding,
+  onExclude,
+}: {
+  symbol: string
+  excluding: boolean
+  onExclude: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    function handlePointerDown(e: MouseEvent) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
+    }
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div className="row-menu" ref={rootRef}>
+      <button
+        type="button"
+        className="btn btn-sm btn-ghost row-menu-trigger"
+        onClick={() => setOpen((o) => !o)}
+        disabled={excluding}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Actions for ${symbol}`}
+      >
+        {excluding ? 'Excluding…' : '⋯'}
+      </button>
+      {open && (
+        <div className="row-menu-dropdown" role="menu">
+          <button
+            type="button"
+            className="row-menu-item"
+            role="menuitem"
+            aria-label={`Exclude ${symbol}`}
+            onClick={() => {
+              setOpen(false)
+              onExclude()
+            }}
+          >
+            Exclude from total
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -210,7 +270,7 @@ function MobileAllocationRow({
         <span className="allocation-mrow-left">
           <span className="allocation-name">{item.name}</span>
           <span className="allocation-quantity">
-            {item.quantity !== null ? `${item.quantity} ${item.symbol}` : 'unknown'}
+            {item.quantity !== null ? <QuantityValue value={item.quantity} symbol={item.symbol} /> : 'unknown'}
           </span>
         </span>
         <span className="allocation-mrow-right">
@@ -237,7 +297,9 @@ function MobileAllocationRow({
             </div>
             <div>
               <dt>Status</dt>
-              <dd aria-label={`Read status: ${item.read_status}`}>{readBadge(item.read_status)}</dd>
+              <dd aria-label={`Read status: ${item.read_status}`}>
+                {readBadge(item.read_status) ?? <span className="text-muted">Current</span>}
+              </dd>
             </div>
           </dl>
           <button
@@ -428,8 +490,11 @@ export default function AllocationList({ items, onToggleExclude }: Props) {
             aria-label="Filter allocations"
           />
         </div>
+        {/* AUD-973: say what is being counted — this is unique assets, not wallet positions. */}
         <span className="muted-text">
-          {filtered.length} of {included.length}
+          {filtered.length === included.length
+            ? `${included.length} ${included.length === 1 ? 'asset' : 'assets'}`
+            : `${filtered.length} of ${included.length} assets`}
         </span>
       </div>
 
@@ -452,7 +517,8 @@ export default function AllocationList({ items, onToggleExclude }: Props) {
               <tr>
                 <th scope="col">Asset</th>
                 <th scope="col">Price / 24h</th>
-                <th scope="col">Balance</th>
+                {/* AUD-973: the cell holds the USD value over the token amount. */}
+                <th scope="col">Value / Amount</th>
                 <th scope="col">Allocation</th>
                 <th scope="col" className="allocation-actions-col">
                   Actions
