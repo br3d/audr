@@ -219,11 +219,15 @@ jobs:
           # dominant source of disk growth on the runner. Delete them here, at
           # the source. Scoped to this run's own project name, so a
           # concurrent CI job on the other runner slot is untouched.
-          imgs="$(docker images --filter "reference=${COMPOSE_PROJECT}-*" -q | sort -u)"
-          if [ -n "$imgs" ]; then
-            # shellcheck disable=SC2086
-            docker image rm -f $imgs >/dev/null 2>&1 || true
-          fi
+          # By TAG, never by image ID, and without -f (AUD-974): two runs whose
+          # backend did not change build byte-identical images that share one
+          # ID, and `docker image rm -f <id>` drops every tag on it — run 528's
+          # teardown deleted run 530's `…-530-1-backend-tests` mid-job ("No
+          # such image"), failing the gate and skipping the deploy. Removing a
+          # tag only untags while another run still holds the same ID; the
+          # last tag out deletes the image.
+          docker images --filter "reference=${COMPOSE_PROJECT}-*" --format '{{.Repository}}:{{.Tag}}' \
+            | sort -u | xargs -r docker image rm >/dev/null 2>&1 || true
 
   backend-mypy:
     # mypy --strict on backend/src (AUD-690), gated against a frozen baseline
@@ -259,11 +263,9 @@ jobs:
           # own prefix that filter no longer sees it, and without this the fix
           # would trade a deploy bug for ~1 leaked image per CI run — the
           # growth the backend-tests comment calls dominant on this runner.
-          imgs="$(docker images --filter "reference=${COMPOSE_PROJECT}-*" -q | sort -u)"
-          if [ -n "$imgs" ]; then
-            # shellcheck disable=SC2086
-            docker image rm -f $imgs >/dev/null 2>&1 || true
-          fi
+          # By tag, not ID — see the backend-tests reaper (AUD-974).
+          docker images --filter "reference=${COMPOSE_PROJECT}-*" --format '{{.Repository}}:{{.Tag}}' \
+            | sort -u | xargs -r docker image rm >/dev/null 2>&1 || true
 
   frontend-tests:
     # Runs in a container (ubuntu-latest label) with Node pinned to 22 to match
