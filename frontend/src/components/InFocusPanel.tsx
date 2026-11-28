@@ -1,19 +1,11 @@
-import { useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchAlerts, fetchAllowances, fetchAssets, markAlertRead } from '../api/client'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { markAlertRead } from '../api/client'
 import type { AllocationItem } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import type { MainPage } from './Layout'
-import {
-  IN_FOCUS_MAX_ITEMS,
-  allowanceSignals,
-  categoryLabel,
-  marketMoveSignals,
-  orderSignals,
-} from '../portfolio/inFocus'
+import { IN_FOCUS_MAX_ITEMS, categoryLabel } from '../portfolio/inFocus'
 import type { InFocusSignal } from '../portfolio/inFocus'
-
-const POLL_MS = 60_000
+import { useInFocusSignals } from '../portfolio/useInFocusSignals'
 
 interface Props {
   allocations: AllocationItem[]
@@ -27,48 +19,18 @@ interface Props {
  */
 export default function InFocusPanel({ allocations, setPage }: Props) {
   const queryClient = useQueryClient()
-
-  const alertsQuery = useQuery({
-    queryKey: queryKeys.alertsUnread(),
-    queryFn: () => fetchAlerts(true),
-    refetchInterval: POLL_MS,
-  })
-  const allowancesQuery = useQuery({
-    queryKey: queryKeys.allowancesUnlimited(),
-    queryFn: () => fetchAllowances({ unlimitedOnly: true }),
-    refetchInterval: POLL_MS,
-  })
-  // Allowances carry only a token address; held assets give us the ticker.
-  // Failing this lookup just means the short address is shown instead.
-  const assetsQuery = useQuery({
-    queryKey: queryKeys.assetsSymbolLookup(),
-    queryFn: () => fetchAssets({ held: true }),
-    enabled: (allowancesQuery.data?.allowances.length ?? 0) > 0,
-  })
+  const { signals, failed } = useInFocusSignals(allocations)
 
   const markRead = useMutation({
     mutationFn: (id: string) => markAlertRead(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
   })
 
-  const signals = useMemo(() => {
-    const symbols: Record<string, string> = {}
-    for (const a of assetsQuery.data?.items ?? []) {
-      if (a.contract_address) symbols[a.contract_address.toLowerCase()] = a.symbol
-    }
-    return orderSignals(
-      alertsQuery.data?.alerts ?? [],
-      marketMoveSignals(allocations),
-      allowanceSignals(allowancesQuery.data?.allowances ?? [], symbols),
-    )
-  }, [alertsQuery.data, allowancesQuery.data, assetsQuery.data, allocations])
-
   const shown = signals.slice(0, IN_FOCUS_MAX_ITEMS)
   const hidden = signals.length - shown.length
-  const failed = [alertsQuery.isError && 'alerts', allowancesQuery.isError && 'allowances'].filter(Boolean)
 
   return (
-    <section aria-label="In focus" className="card infocus mb-20">
+    <section id="in-focus" aria-label="In focus" className="card infocus mb-20">
       <div className="card-header">
         <div className="card-title">In focus</div>
         {signals.length > 0 && (
@@ -133,13 +95,23 @@ function SignalRow({
         </div>
         {a.article_title &&
           (a.article_url ? (
-            <a href={a.article_url} target="_blank" rel="noopener noreferrer" className="news-item-title">
+            <a
+              href={a.article_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="news-item-title infocus-title"
+              title={a.summary ?? undefined}
+            >
               {a.article_title}
             </a>
           ) : (
-            <span className="news-item-title">{a.article_title}</span>
+            <span className="news-item-title infocus-title" title={a.summary ?? undefined}>
+              {a.article_title}
+            </span>
           ))}
-        {a.summary && <p className="text-secondary infocus-summary">{a.summary}</p>}
+        {/* AUD-974: no summary paragraph — a stack of expanded red cards
+            crowded out the portfolio; the summary is the title's tooltip. */}
+        {!a.article_title && a.summary && <p className="text-secondary infocus-summary">{a.summary}</p>}
         <button type="button" className="link-button" disabled={marking} onClick={() => onMarkRead(a.id)}>
           Mark read
         </button>

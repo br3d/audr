@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Decimal } from 'decimal.js'
 import { fetchPortfolio, fetchHistory, fetchEvents, patchAsset } from '../api/client'
-import type { HistoryPeriod, PortfolioQuality, HistoryPoint } from '../api/client'
+import type { AllocationItem, HistoryPeriod, PortfolioQuality, HistoryPoint } from '../api/client'
 import type { MainPage } from '../components/Layout'
 import { applyExclusionOverrides, pruneSettledOverrides } from '../portfolio/exclusions'
 import type { ExcludeOverrides } from '../portfolio/exclusions'
@@ -17,12 +17,14 @@ import ScanStatus from '../components/ScanStatus'
 import NoticeBadge from '../components/NoticeBadge'
 import EventRow from '../components/EventRow'
 import { shortenAddress } from '../portfolio/events'
+import { useInFocusSignals } from '../portfolio/useInFocusSignals'
 
 // Recharts (+ its d3 tree) is the heaviest dependency in the bundle and this
 // is its only consumer, so it's loaded on demand instead of in the main chunk.
 const HistoryChart = lazy(() => import('../components/HistoryChart'))
 
 const RECENT_EVENTS_LIMIT = 7
+const NO_ALLOCATIONS: AllocationItem[] = []
 
 // AUD-455: the standalone History page was removed, so this switcher carries
 // the full set of windows the history API serves (3M and 1Y since AUD-376).
@@ -120,7 +122,7 @@ export function computeHistoryChange(entries: HistoryPoint[]): HistoryChange | n
   return { sign, absUsd, pctLabel }
 }
 
-function QualityNotices({ quality }: { quality: PortfolioQuality }) {
+function qualityNotices(quality: PortfolioQuality): string[] {
   const notices: string[] = []
 
   if (quality.stale_balances) notices.push('Some balance reads are stale.')
@@ -130,7 +132,10 @@ function QualityNotices({ quality }: { quality: PortfolioQuality }) {
   if (quality.discovery_overdue) notices.push('Token discovery is overdue.')
   if (quality.verification_pending) notices.push('Block verification is pending.')
   if (quality.invalidated) notices.push('Some observations have been invalidated.')
+  return notices
+}
 
+function QualityNotices({ notices }: { notices: string[] }) {
   if (notices.length === 0) return null
 
   return (
@@ -224,6 +229,10 @@ export default function DashboardPage({ setPage }: Props) {
     refetchInterval: 60_000,
   })
 
+  // AUD-974: "is there anything that needs me?" is one of the three questions
+  // the header answers, so it reads the same signal list as the In focus panel.
+  const { signals: focusSignals } = useInFocusSignals(data?.allocations ?? NO_ALLOCATIONS)
+
   if (isLoading) {
     return <p aria-busy="true">Loading dashboard…</p>
   }
@@ -266,6 +275,17 @@ export default function DashboardPage({ setPage }: Props) {
     data.balance_block_time ? `as of ${formatShortDate(data.balance_block_time)}` : 'No balance snapshot yet'
   }`
 
+  const notices = qualityNotices(data.quality)
+  const qualityOk = notices.length === 0 && isComplete && pricedCount === data.holdings.length
+  const qualitySummary =
+    data.holdings.length === 0
+      ? 'No wallets tracked yet'
+      : notices.length > 0
+        ? `${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}`
+        : qualityOk
+          ? 'All prices known'
+          : `${pricedCount} of ${data.holdings.length} priced`
+
   const headerSubtitle = data.balance_block_time
     ? `Balances as of ${formatHuman(data.balance_block_time)}${
         data.balance_observed_at ? ` · read ${formatHuman(data.balance_observed_at)}` : ''
@@ -274,30 +294,102 @@ export default function DashboardPage({ setPage }: Props) {
 
   const recentEvents = recentEventsQuery.data?.events ?? []
 
-  // AUD-972: on phones (folio.css, max-width 760px) this root becomes a single
-  // column ordered total → chart → assets → events, with the In focus / news
-  // rail and the technical counters (holdings, priced assets) after them.
+  // AUD-974: the page answers three questions in reading order — what is the
+  // portfolio worth (hero), what changed (24h change + chart beside the
+  // structure), does anything need me (signal line → In focus). The counters
+  // that used to be two equal metric cards are a data-quality disclosure now.
+  // On phones (folio.css, max-width 760px) the grids flatten into one column
+  // ordered hero → chart → assets → events → structure / In focus / news.
   return (
     <div className="dashboard-page">
-      <div className="page-header-row">
-        <div>
-          <div className="page-header-breadcrumb">Dashboard</div>
-          <h2 className="page-heading">Overview</h2>
-          <p className="page-subheading">{headerSubtitle}</p>
+      <section aria-label="Portfolio total" className="dashboard-hero">
+        <div className="dashboard-hero-main">
+          <div className="metric-label">Portfolio Value</div>
+          {totalValue !== null ? (
+            <div className="dashboard-hero-value-row">
+              <div className={`dashboard-hero-value${isComplete ? '' : ' dashboard-hero-value-partial'}`}>
+                <MoneyValue value={totalValue} emphasizeInteger />
+              </div>
+              {historyChange && (
+                <div
+                  className={`metric-change ${
+                    historyChange.sign === '+' ? 'metric-change-positive' : 'metric-change-negative'
+                  }`}
+                >
+                  {historyChange.pctLabel && <>{historyChange.pctLabel} · </>}
+                  {historyChange.sign}
+                  <MoneyValue value={historyChange.absUsd} /> <span className="text-muted">24h</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="dashboard-hero-value metric-unknown">—</div>
+              <div className="metric-note">No priced holdings yet</div>
+            </>
+          )}
+          {totalValue !== null && !isComplete && (
+            <div className="metric-note text-warning">Subtotal (incomplete)</div>
+          )}
+          {data.stale_contribution_usd !== null && (
+            <div className="metric-note text-warning">
+              Includes <MoneyValue value={data.stale_contribution_usd} /> from stale reads
+            </div>
+          )}
+
+          <div className="dashboard-hero-meta">
+            <span className="page-subheading">{headerSubtitle}</span>
+            <details className={`data-quality${notices.length > 0 ? ' data-quality-warn' : ''}`}>
+              <summary>
+                Data quality: <span className="data-quality-state">{qualitySummary}</span>
+              </summary>
+              <div className="data-quality-body">
+                <QualityNotices notices={notices} />
+                <dl className="data-quality-stats">
+                  <div>
+                    <dt title="One asset held in one wallet counts as one position">Wallet positions</dt>
+                    <dd>
+                      {data.holdings.length} · {trackedNote}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt title="Unique tokens across all wallets that have a current USD price">
+                      Assets with a known price
+                    </dt>
+                    <dd>
+                      {pricedAllocations.length} {pricedAssetsNote}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </details>
+            {focusSignals.length > 0 && (
+              <a href="#in-focus" className="dashboard-hero-attention">
+                {focusSignals.length === 1
+                  ? '1 signal needs attention'
+                  : `${focusSignals.length} signals need attention`}
+              </a>
+            )}
+          </div>
         </div>
-        <div className="btn-group">
+
+        <div className="btn-group dashboard-hero-actions">
           {/* AUD-408: Assets left the sidebar, so the Dashboard owns the only
               always-visible entry point into the token registry. */}
-          <button type="button" className="btn btn-secondary" onClick={() => setPage('assets')}>
+          <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPage('assets')}>
             Manage assets
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => setPage('wallets')}>
+          {/* AUD-974: a filled portfolio doesn't need Add Wallet as its loudest
+              button; it is the primary action only while there is nothing yet. */}
+          <button
+            type="button"
+            className={`btn btn-sm ${hasHoldings ? 'btn-secondary' : 'btn-primary'}`}
+            onClick={() => setPage('wallets')}
+          >
             + Add Wallet
           </button>
         </div>
-      </div>
-
-      <QualityNotices quality={data.quality} />
+      </section>
 
       {allExcluded && (
         <p role="note" className="alert alert-warning mb-16">
@@ -309,75 +401,15 @@ export default function DashboardPage({ setPage }: Props) {
         </p>
       )}
 
-      {/* Metric cards */}
-      <div className="metrics-grid">
-        <section aria-label="Portfolio total" className="metric-card metric-card-total">
-          <div className="metric-label">Portfolio Value</div>
-          {totalValue !== null ? (
-            <>
-              <div className={`metric-value${isComplete ? '' : ' metric-value-sm'}`}>
-                <MoneyValue value={totalValue} emphasizeInteger />
-              </div>
-              {historyChange && (
-                <div
-                  className={`metric-change ${
-                    historyChange.sign === '+' ? 'metric-change-positive' : 'metric-change-negative'
-                  }`}
-                >
-                  24h {historyChange.sign}
-                  <MoneyValue value={historyChange.absUsd} />
-                  {historyChange.pctLabel && <> ({historyChange.pctLabel})</>}
-                </div>
-              )}
-              {!isComplete && <div className="metric-note text-warning">Subtotal (incomplete)</div>}
-              {data.stale_contribution_usd !== null && (
-                <div className="metric-note text-warning">
-                  Includes <MoneyValue value={data.stale_contribution_usd} /> from stale reads
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="metric-value metric-unknown">—</div>
-          )}
-          {totalValue === null && <div className="metric-note">No priced holdings yet</div>}
-        </section>
-
-        <div className="metric-card metric-card-tech">
-          <div className="metric-label" title="One asset held in one wallet counts as one position">
-            Wallet Positions
-          </div>
-          <div className="metric-value metric-value-sm">{data.holdings.length}</div>
-          <div className="metric-note">{trackedNote}</div>
-        </div>
-
-        <div className="metric-card metric-card-tech">
-          <div
-            className="metric-label"
-            title="Unique tokens across all wallets that have a current USD price"
-          >
-            Assets With Known Price
-          </div>
-          <div className="metric-value metric-value-sm">{pricedAllocations.length}</div>
-          <div className="metric-note">{pricedAssetsNote}</div>
-        </div>
-      </div>
-
       {!hasHoldings && (
         <p role="note" className="alert alert-info mb-16">
           No holdings found. Add a wallet and run a balance refresh.
         </p>
       )}
 
-      {/*
-        Layout follows the Folio reference shot (AUD-533): one wide left column
-        — chart, then the asset list, then Recent Events — with the Allocation +
-        News rail running down the right of all three. Earlier passes pulled the
-        asset list out of the grid or gave the chart its own full-width row;
-        both drifted from the reference, so keep every section in this grid.
-      */}
+      {/* Row 1 — what changed: the value chart with the structure beside it. */}
       <div className="dashboard-grid">
         <div className="dashboard-left">
-          {/* Portfolio value history */}
           {!historyQuery.isLoading &&
             !historyQuery.isError &&
             historyQuery.data &&
@@ -407,70 +439,72 @@ export default function DashboardPage({ setPage }: Props) {
                 </Suspense>
               </section>
             )}
-
-          {/* Asset allocation — directly under the chart, left of the rail */}
-          {data.allocations.length > 0 ? (
-            <section aria-label="Asset allocation" className="card mb-20">
-              <div className="card-header">
-                <div className="card-title">Asset Allocation</div>
-                <div className="btn-group">
-                  <ScanStatus runId={null} kind="balances" label="Refresh balances" />
-                  <ScanStatus runId={null} kind="discovery" label="Discover tokens" />
-                </div>
-              </div>
-              <AllocationList items={data.allocations} onToggleExclude={handleToggleExclude} />
-            </section>
-          ) : (
-            hasHoldings && (
-              <p role="note" className="alert alert-info mb-16">
-                No priced holdings — allocation unavailable. Configure a quote provider in Connections.
-              </p>
-            )
-          )}
-
-          {/* Recent events */}
-          <section aria-label="Recent events" className="mb-20">
-            <div className="row-between mb-12">
-              <div className="section-heading" style={{ marginBottom: 0 }}>
-                Recent Events
-              </div>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPage('events')}>
-                View all
-              </button>
-            </div>
-            <div className="card">
-              {recentEvents.length > 0 ? (
-                <ul className="event-list" role="list">
-                  {recentEvents.map((e) => (
-                    <EventRow
-                      key={e.id}
-                      event={e}
-                      walletLabel={e.wallet_label ?? shortenAddress(e.wallet_id)}
-                    />
-                  ))}
-                </ul>
-              ) : (
-                <p role="note" className="muted-text">
-                  No on-chain events indexed yet.
-                </p>
-              )}
-            </div>
-          </section>
         </div>
 
         <div className="dashboard-right">
-          {/* AUD-947: In focus → Allocation → My assets news */}
-          <InFocusPanel allocations={data.allocations} setPage={setPage} />
-
           {hasPricedAllocations && (
             <section aria-label="Allocation summary" className="card mb-20">
               <div className="card-header">
-                <div className="card-title">Allocation</div>
+                <div className="card-title">Structure</div>
               </div>
               <AllocationBar items={pricedAllocations} />
             </section>
           )}
+        </div>
+      </div>
 
+      {/* Row 2 — the assets themselves, full width. */}
+      {data.allocations.length > 0 ? (
+        <section aria-label="Asset allocation" className="card mb-20 dashboard-assets">
+          <div className="card-header">
+            <div className="card-title">Assets</div>
+            <div className="btn-group">
+              <ScanStatus runId={null} kind="balances" label="Refresh balances" />
+              <ScanStatus runId={null} kind="discovery" label="Discover tokens" />
+            </div>
+          </div>
+          <AllocationList items={data.allocations} onToggleExclude={handleToggleExclude} />
+        </section>
+      ) : (
+        hasHoldings && (
+          <p role="note" className="alert alert-info mb-16">
+            No priced holdings — allocation unavailable. Configure a quote provider in Connections.
+          </p>
+        )
+      )}
+
+      {/* Row 3 — recent events beside the attention list and compact news. */}
+      <div className="dashboard-bottom">
+        <section aria-label="Recent events" className="mb-20 dashboard-events">
+          <div className="row-between mb-12">
+            <div className="section-heading" style={{ marginBottom: 0 }}>
+              Recent Events
+            </div>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPage('events')}>
+              View all
+            </button>
+          </div>
+          <div className="card">
+            {recentEvents.length > 0 ? (
+              <ul className="event-list" role="list">
+                {recentEvents.map((e) => (
+                  <EventRow
+                    key={e.id}
+                    event={e}
+                    walletLabel={e.wallet_label ?? shortenAddress(e.wallet_id)}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <p role="note" className="muted-text">
+                No on-chain events indexed yet.
+              </p>
+            )}
+          </div>
+        </section>
+
+        <div className="dashboard-attention">
+          <InFocusPanel allocations={data.allocations} setPage={setPage} />
           <MyAssetsNewsPanel assets={pricedAllocations} setPage={setPage} />
         </div>
       </div>

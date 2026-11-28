@@ -332,7 +332,7 @@ describe('DashboardPage', () => {
     })
   })
 
-  describe('metric card notes', () => {
+  describe('data quality summary', () => {
     it('always shows a tracked-holdings note, even with zero holdings', async () => {
       const { container, root } = mountWithData(EMPTY_PORTFOLIO)
       expect(container.textContent).toMatch(/no wallets tracked yet/i)
@@ -400,14 +400,19 @@ describe('DashboardPage', () => {
   })
 
   describe('page header', () => {
-    it('renders a breadcrumb, the page title, and a data-freshness subtitle', async () => {
+    // AUD-974: the topbar already says "Overview"; the page no longer repeats
+    // it as a breadcrumb + h2 — the portfolio value is the page's lead element.
+    it('leads with the portfolio value and a data-freshness line, without repeating the page title', async () => {
       const { container, root } = mountWithData({
         ...EMPTY_PORTFOLIO,
         balance_block_time: '2026-03-15T10:00:00Z',
         balance_observed_at: '2026-03-15T10:05:00Z',
       })
-      expect(container.textContent).toContain('Dashboard')
-      expect(container.querySelector('h2')?.textContent).toBe('Overview')
+      expect(container.querySelector('h2')).toBeNull()
+      expect(container.textContent).not.toContain('Overview')
+      expect(container.firstElementChild?.firstElementChild?.getAttribute('aria-label')).toBe(
+        'Portfolio total',
+      )
       expect(container.textContent).toMatch(/balances as of/i)
       await unmount(container, root)
     })
@@ -647,9 +652,7 @@ describe('DashboardPage', () => {
       await unmount(container, root)
     })
 
-    it('stacks chart, allocation and events in the left column beside the rail (AUD-533)', async () => {
-      // The Folio reference shot: one wide left column (chart → assets →
-      // events) with the Allocation + News rail running down its right.
+    it('puts the structure beside the chart, then assets, then events beside In focus + news (AUD-974)', async () => {
       mockFetchHistory.mockResolvedValue({
         period: '30d' as const,
         items: [historyPoint({ total_value_usd: '4000.00' })],
@@ -666,15 +669,32 @@ describe('DashboardPage', () => {
       await vi.waitFor(() => {
         expect(container.querySelector('[aria-label="Portfolio value history"]')).toBeTruthy()
       })
-      const left = container.querySelector('.dashboard-left')
-      expect(left).toBeTruthy()
+      expect(container.querySelector('.dashboard-left > [aria-label="Portfolio value history"]')).toBeTruthy()
+      expect(container.querySelector('.dashboard-right > [aria-label="Allocation summary"]')).toBeTruthy()
       const order = Array.from(
-        left!.querySelectorAll(
-          ':scope > [aria-label="Portfolio value history"],:scope > [aria-label="Asset allocation"],:scope > [aria-label="Recent events"]',
+        container.querySelectorAll(
+          [
+            'Portfolio total',
+            'Portfolio value history',
+            'Allocation summary',
+            'Asset allocation',
+            'Recent events',
+            'In focus',
+            'My assets news',
+          ]
+            .map((l) => `section[aria-label="${l}"]`)
+            .join(','),
         ),
       ).map((el) => el.getAttribute('aria-label'))
-      expect(order).toEqual(['Portfolio value history', 'Asset allocation', 'Recent events'])
-      expect(container.querySelector('.dashboard-right [aria-label="Allocation summary"]')).toBeTruthy()
+      expect(order).toEqual([
+        'Portfolio total',
+        'Portfolio value history',
+        'Allocation summary',
+        'Asset allocation',
+        'Recent events',
+        'In focus',
+        'My assets news',
+      ])
       await unmount(container, root)
     })
 
@@ -745,18 +765,18 @@ describe('DashboardPage', () => {
     })
   })
 
-  describe('right rail', () => {
-    it('reads In focus → Allocation → My assets news, with no per-asset news stack', async () => {
+  describe('attention row', () => {
+    it('keeps In focus and compact news together below the assets, with no per-asset news stack', async () => {
       const { container, root } = mountWithData({
         ...EMPTY_PORTFOLIO,
         total_usd: '4000.00',
         priced_subtotal_usd: '4000.00',
         allocations: [ETH_ALLOCATION],
       })
-      const labels = Array.from(container.querySelectorAll('.dashboard-right > section')).map((e) =>
+      const labels = Array.from(container.querySelectorAll('.dashboard-attention > section')).map((e) =>
         e.getAttribute('aria-label'),
       )
-      expect(labels).toEqual(['In focus', 'Allocation summary', 'My assets news'])
+      expect(labels).toEqual(['In focus', 'My assets news'])
       expect(container.querySelector('[aria-label="Asset news"]')).toBeNull()
       await unmount(container, root)
     })
