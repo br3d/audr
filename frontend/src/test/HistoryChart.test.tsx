@@ -84,7 +84,10 @@ async function unmount(container: HTMLDivElement, root: Root) {
   document.body.removeChild(container)
 }
 
-describe('HistoryChart', () => {
+// The first test that renders the chart pays for Recharts' cold render; on the
+// shared capacity-1 CI runner that alone has crossed the 5 s default and
+// skipped deploys (AUD-966, AUD-974). The budget is per test, not a retry.
+describe('HistoryChart', { timeout: 30_000 }, () => {
   it('shows empty state note when points array is empty', async () => {
     const { container, root } = mount(React.createElement(HistoryChart, { points: [] }))
     expect(container.textContent).toMatch(/no history data/i)
