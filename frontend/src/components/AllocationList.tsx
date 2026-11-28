@@ -8,6 +8,7 @@ import MoneyValue from './MoneyValue'
 import { IconSearch } from './Icons'
 import { queryKeys } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
+import { MOBILE_QUERY, useMediaQuery } from './useMediaQuery'
 
 interface Props {
   /**
@@ -176,6 +177,90 @@ function AllocationRow({
 }
 
 /**
+ * AUD-972: the phone layout of one holding — a compact row with name and
+ * quantity on the left, value and 24h change on the right. Tapping it opens
+ * the rest (price, share, read status, Exclude) in place, so nothing on the
+ * row needs horizontal scrolling at 390 px.
+ */
+function MobileAllocationRow({
+  item,
+  excluding,
+  error,
+  onExclude,
+}: {
+  item: AllocationItem
+  excluding: boolean
+  error: string | null
+  onExclude: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const isUnpriced = item.value_usd === null
+  const detailsId = `allocation-details-${item.asset_id}`
+
+  return (
+    <li className={`allocation-mrow${open ? ' allocation-mrow-open' : ''}`}>
+      <button
+        type="button"
+        className="allocation-mrow-main"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <AssetEmblem symbol={item.symbol} logoUrl={item.logo_url} />
+        <span className="allocation-mrow-left">
+          <span className="allocation-name">{item.name}</span>
+          <span className="allocation-quantity">
+            {item.quantity !== null ? `${item.quantity} ${item.symbol}` : 'unknown'}
+          </span>
+        </span>
+        <span className="allocation-mrow-right">
+          <span className="allocation-value">
+            {isUnpriced ? (
+              <span className="text-muted">unpriced</span>
+            ) : (
+              <MoneyValue value={item.value_usd} />
+            )}
+          </span>
+          <Change24h pct={item.price_change_24h_pct} />
+        </span>
+      </button>
+      {open && (
+        <div id={detailsId} className="allocation-mrow-details">
+          <dl className="allocation-mrow-facts">
+            <div>
+              <dt>Price</dt>
+              <dd>{isUnpriced ? 'unpriced' : <MoneyValue value={item.price_usd} />}</dd>
+            </div>
+            <div>
+              <dt>Share</dt>
+              <dd>{isUnpriced ? '—' : `${item.percentage}%`}</dd>
+            </div>
+            <div>
+              <dt>Status</dt>
+              <dd aria-label={`Read status: ${item.read_status}`}>{readBadge(item.read_status)}</dd>
+            </div>
+          </dl>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost allocation-exclude-btn"
+            onClick={onExclude}
+            disabled={excluding}
+            aria-label={`Exclude ${item.symbol}`}
+          >
+            {excluding ? 'Excluding…' : 'Exclude'}
+          </button>
+          {error !== null && (
+            <p role="alert" className="text-danger allocation-row-error">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+/**
  * Collapsed strip of currently-excluded assets, with an Include button to undo —
  * the only way back once a row has left the allocation table above.
  *
@@ -280,6 +365,7 @@ function ExcludedAssetsStrip({
 }
 
 export default function AllocationList({ items, onToggleExclude }: Props) {
+  const isMobile = useMediaQuery(MOBILE_QUERY)
   const [expanded, setExpanded] = useState(false)
   const [search, setSearch] = useState('')
   const [excludingIds, setExcludingIds] = useState<Set<string>>(new Set())
@@ -347,32 +433,46 @@ export default function AllocationList({ items, onToggleExclude }: Props) {
         </span>
       </div>
 
-      <div className="table-container">
-        <table className="table-folio" aria-label="Asset allocation">
-          <thead>
-            <tr>
-              <th scope="col">Asset</th>
-              <th scope="col">Price / 24h</th>
-              <th scope="col">Balance</th>
-              <th scope="col">Allocation</th>
-              <th scope="col" className="allocation-actions-col">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((item) => (
-              <AllocationRow
-                key={item.asset_id}
-                item={item}
-                excluding={excludingIds.has(item.asset_id)}
-                error={rowErrors[item.asset_id] ?? null}
-                onExclude={() => void handleExclude(item.asset_id)}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {isMobile ? (
+        <ul className="allocation-mlist" role="list" aria-label="Asset allocation">
+          {rows.map((item) => (
+            <MobileAllocationRow
+              key={item.asset_id}
+              item={item}
+              excluding={excludingIds.has(item.asset_id)}
+              error={rowErrors[item.asset_id] ?? null}
+              onExclude={() => void handleExclude(item.asset_id)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <div className="table-container">
+          <table className="table-folio" aria-label="Asset allocation">
+            <thead>
+              <tr>
+                <th scope="col">Asset</th>
+                <th scope="col">Price / 24h</th>
+                <th scope="col">Balance</th>
+                <th scope="col">Allocation</th>
+                <th scope="col" className="allocation-actions-col">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((item) => (
+                <AllocationRow
+                  key={item.asset_id}
+                  item={item}
+                  excluding={excludingIds.has(item.asset_id)}
+                  error={rowErrors[item.asset_id] ?? null}
+                  onExclude={() => void handleExclude(item.asset_id)}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {hidden.length > 0 && (
         <button

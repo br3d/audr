@@ -342,3 +342,18 @@ export function IconNews(props: IconProps) {
     </svg>
   )
 }
+
+/** AUD-972: hamburger for the mobile navigation drawer. */
+export function IconMenu(props: IconProps) {
+  return (
+    <svg {...defaults} {...props}>
+      <path
+        d="M3 5h14M3 10h14M3 15h14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}

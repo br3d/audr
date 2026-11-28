@@ -2498,3 +2498,249 @@ body {
   border: 1px solid var(--border, #ccc);
   border-radius: 6px;
 }
+
+/* ----------------------------------------------------------------
+   AUD-972: phone layout (≤ 760px — same breakpoint as the assistant
+   and `MOBILE_QUERY` in components/useMediaQuery.ts).
+   The sidebar becomes an off-canvas drawer behind a hamburger; the
+   topbar keeps menu · title · alerts · account; the dashboard turns
+   into one column: total → chart → assets → events → rail → counters.
+   ---------------------------------------------------------------- */
+.topbar-menu-btn,
+.sidebar-backdrop,
+.user-menu-item-mobile {
+  display: none;
+}
+
+.main-panel {
+  min-width: 0;
+}
+
+/* Compact holding rows (AllocationList renders them only on phones). */
+.allocation-mlist {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.allocation-mrow {
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.allocation-mrow:last-child {
+  border-bottom: none;
+}
+
+.allocation-mrow-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.allocation-mrow-open .allocation-mrow-main,
+.allocation-mrow-main:active {
+  background: var(--bg-hover);
+}
+
+.allocation-mrow-left,
+.allocation-mrow-right {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.allocation-mrow-left {
+  flex: 1;
+}
+
+.allocation-mrow-left .allocation-name,
+.allocation-mrow-left .allocation-quantity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.allocation-mrow-left .allocation-name {
+  font-size: var(--text-sm);
+}
+
+.allocation-mrow-right {
+  flex: none;
+  align-items: flex-end;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.allocation-mrow-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 4px 12px 12px 54px;
+  background: var(--bg-hover);
+}
+
+.allocation-mrow-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: var(--text-xs);
+}
+
+.allocation-mrow-facts dt {
+  color: var(--text-muted);
+}
+
+.allocation-mrow-facts dd {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+@media (max-width: 760px) {
+  /* ---- Drawer navigation ---- */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 50;
+    width: min(280px, 85vw);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s;
+  }
+
+  .sidebar.sidebar-open {
+    transform: none;
+    visibility: visible;
+    box-shadow: var(--shadow-md);
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  /* ---- Compact topbar: menu · title · alerts · account ---- */
+  .topbar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .topbar-menu-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--r-sm);
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .topbar-title {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--text-md);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .topbar-actions {
+    flex: none;
+  }
+
+  .topbar-actions > .theme-toggle {
+    display: none;
+  }
+
+  .user-menu-item-mobile {
+    display: flex;
+  }
+
+  /* ---- Content ---- */
+  .page-content {
+    padding: 16px 12px;
+  }
+
+  .page-header-row {
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  /* The topbar already names the screen. */
+  .page-header-breadcrumb {
+    display: none;
+  }
+
+  .card {
+    padding: 14px;
+  }
+
+  .card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* ---- Dashboard: one column, essentials first ---- */
+  .dashboard-page {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dashboard-page .metrics-grid,
+  .dashboard-page .dashboard-grid,
+  .dashboard-page .dashboard-left,
+  .dashboard-page .dashboard-right {
+    display: contents;
+  }
+
+  .dashboard-page .metric-card {
+    margin-bottom: 16px;
+    padding: 14px 16px;
+  }
+
+  .dashboard-page .metric-card-total {
+    order: 1;
+  }
+
+  .dashboard-page .dashboard-left > * {
+    order: 2;
+  }
+
+  .dashboard-page .dashboard-right > * {
+    order: 3;
+  }
+
+  .dashboard-page .metric-card-tech {
+    order: 4;
+  }
+
+  .dashboard-page .metric-card-tech .metric-value {
+    font-size: var(--text-lg);
+  }
+}

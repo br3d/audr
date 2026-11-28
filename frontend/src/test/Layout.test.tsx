@@ -192,4 +192,53 @@ describe('Layout', () => {
     expect(label!.textContent).toBe(`v${pkg.version}`)
     expect(label!.getAttribute('title')).toContain(`audr v${pkg.version}`)
   })
+  // AUD-972: on phones the sidebar is an off-canvas drawer behind a hamburger.
+  describe('mobile navigation drawer', () => {
+    function menuButton() {
+      return container.querySelector('.topbar-menu-btn') as HTMLButtonElement
+    }
+
+    it('opens from the hamburger, shows a backdrop, and closes on backdrop click', () => {
+      mount(vi.fn(), vi.fn())
+      const btn = menuButton()
+      expect(btn.getAttribute('aria-label')).toBe('Open navigation')
+      expect(btn.getAttribute('aria-controls')).toBe('main-navigation')
+      expect(container.querySelector('.sidebar')!.classList.contains('sidebar-open')).toBe(false)
+      expect(container.querySelector('.sidebar-backdrop')).toBeNull()
+
+      act(() => btn.click())
+      expect(btn.getAttribute('aria-expanded')).toBe('true')
+      expect(container.querySelector('.sidebar')!.classList.contains('sidebar-open')).toBe(true)
+
+      act(() => (container.querySelector('.sidebar-backdrop') as HTMLElement).click())
+      expect(container.querySelector('.sidebar')!.classList.contains('sidebar-open')).toBe(false)
+    })
+
+    it('closes after picking a page and on Escape', () => {
+      const setPage = vi.fn()
+      mount(vi.fn(), setPage)
+      act(() => menuButton().click())
+      const wallets = Array.from(container.querySelectorAll('.sidebar-nav .nav-item')).find(
+        (b) => b.textContent === 'Wallets',
+      ) as HTMLButtonElement
+      act(() => wallets.click())
+      expect(setPage).toHaveBeenCalledWith('wallets')
+      expect(container.querySelector('.sidebar')!.classList.contains('sidebar-open')).toBe(false)
+
+      act(() => menuButton().click())
+      act(() => {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      })
+      expect(container.querySelector('.sidebar')!.classList.contains('sidebar-open')).toBe(false)
+    })
+
+    it('offers the theme switch in the account menu (the topbar button is hidden on phones)', () => {
+      mount(vi.fn(), vi.fn())
+      act(() => avatarButton().click())
+      const item = menuItem('Light theme')
+      expect(item?.classList.contains('user-menu-item-mobile')).toBe(true)
+      act(() => item!.click())
+      expect(document.documentElement.dataset.theme).toBe('light')
+    })
+  })
 })
