@@ -15,6 +15,7 @@ import {
   IconMoon,
   IconSignOut,
   IconUser,
+  IconMenu,
 } from './Icons'
 import { BrandMark } from './Logo'
 import AlertsBell from './AlertsBell'
@@ -107,6 +108,7 @@ interface UserMenuProps {
 }
 
 function UserMenu({ onOpenAccount, onSignOut }: UserMenuProps) {
+  const { theme, toggle } = useTheme()
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
 
@@ -157,6 +159,24 @@ function UserMenu({ onOpenAccount, onSignOut }: UserMenuProps) {
             <IconSettings className="nav-item-icon" />
             <span>Account &amp; Data</span>
           </button>
+          {/* AUD-972: the topbar theme button is hidden on phones, so the
+              switch moves in here. CSS shows this item only on narrow screens. */}
+          <button
+            type="button"
+            className="user-menu-item user-menu-item-mobile"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              toggle()
+            }}
+          >
+            {theme === 'dark' ? (
+              <IconSun className="nav-item-icon" />
+            ) : (
+              <IconMoon className="nav-item-icon" />
+            )}
+            <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+          </button>
           <button
             type="button"
             className="user-menu-item"
@@ -206,10 +226,34 @@ export default function Layout({ page, setPage, onSignOut, children }: LayoutPro
     setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
   }
 
+  // AUD-972: on narrow screens the sidebar is an off-canvas drawer. The state
+  // only matters there — on desktop the CSS ignores `.sidebar-open`.
+  const [navOpen, setNavOpen] = useState(false)
+
+  useEffect(() => {
+    if (!navOpen) return
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setNavOpen(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [navOpen])
+
+  function go(p: MainPage) {
+    setNavOpen(false)
+    setPage(p)
+  }
+
   return (
     <ThemeCtx.Provider value={{ theme, toggle }}>
-      <div className="app-shell">
-        <aside className="sidebar" role="navigation" aria-label="Main navigation">
+      <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
+        {navOpen && <div className="sidebar-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} />}
+        <aside
+          id="main-navigation"
+          className={`sidebar${navOpen ? ' sidebar-open' : ''}`}
+          role="navigation"
+          aria-label="Main navigation"
+        >
           <div className="sidebar-brand">
             <BrandMark label={null} />
             <span className="sidebar-brand-name">audr</span>
@@ -232,7 +276,7 @@ export default function Layout({ page, setPage, onSignOut, children }: LayoutPro
                     key={p}
                     type="button"
                     className={`nav-item${page === p ? ' active' : ''}`}
-                    onClick={() => setPage(p)}
+                    onClick={() => go(p)}
                     aria-current={page === p ? 'page' : undefined}
                   >
                     <Icon className="nav-item-icon" />
@@ -258,6 +302,16 @@ export default function Layout({ page, setPage, onSignOut, children }: LayoutPro
 
         <div className="main-panel">
           <header className="topbar">
+            <button
+              type="button"
+              className="topbar-menu-btn"
+              onClick={() => setNavOpen((o) => !o)}
+              aria-label={navOpen ? 'Close navigation' : 'Open navigation'}
+              aria-expanded={navOpen}
+              aria-controls="main-navigation"
+            >
+              <IconMenu width={20} height={20} />
+            </button>
             <h1 className="topbar-title">{PAGE_TITLES[page]}</h1>
             <div className="topbar-actions">
               <AlertsBell />
@@ -270,7 +324,7 @@ export default function Layout({ page, setPage, onSignOut, children }: LayoutPro
               >
                 {theme === 'dark' ? <IconSun width={17} height={17} /> : <IconMoon width={17} height={17} />}
               </button>
-              <UserMenu onOpenAccount={() => setPage('account')} onSignOut={onSignOut} />
+              <UserMenu onOpenAccount={() => go('account')} onSignOut={onSignOut} />
             </div>
           </header>
 

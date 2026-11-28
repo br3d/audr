@@ -643,4 +643,59 @@ describe('AllocationList', () => {
       await unmount(container, root)
     })
   })
+  // AUD-972: phones get compact rows instead of the five-column table.
+  describe('on a phone-width viewport', () => {
+    const originalMatchMedia = window.matchMedia
+
+    beforeEach(() => {
+      window.matchMedia = ((query: string) => ({
+        matches: query === '(max-width: 760px)',
+        media: query,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia
+    })
+
+    afterEach(() => {
+      window.matchMedia = originalMatchMedia
+    })
+
+    it('renders name + quantity left and value + 24h change right, no table', async () => {
+      const { container, root } = render(<AllocationList items={ITEMS} onToggleExclude={noopToggle} />)
+      expect(container.querySelector('table')).toBeNull()
+      const rows = container.querySelectorAll('.allocation-mrow')
+      expect(rows).toHaveLength(2)
+      const left = rows[0].querySelector('.allocation-mrow-left')!.textContent
+      const right = rows[0].querySelector('.allocation-mrow-right')!.textContent
+      expect(left).toContain('Ethereum')
+      expect(left).toContain('1.5 ETH')
+      expect(right).toContain('3,456')
+      expect(right).toContain('+2.84%')
+      await unmount(container, root)
+    })
+
+    it('opens the asset on tap with price, share and Exclude', async () => {
+      const onToggleExclude = vi.fn(async () => {})
+      const { container, root } = render(<AllocationList items={ITEMS} onToggleExclude={onToggleExclude} />)
+      const main = container.querySelector('.allocation-mrow-main') as HTMLButtonElement
+      expect(main.getAttribute('aria-expanded')).toBe('false')
+      expect(container.querySelector('[aria-label="Exclude ETH"]')).toBeNull()
+
+      act(() => main.click())
+      expect(main.getAttribute('aria-expanded')).toBe('true')
+      const details = container.querySelector('.allocation-mrow-details')!
+      expect(details.textContent).toContain('75.50%')
+      expect(details.textContent).toContain('2,304')
+
+      await act(async () => {
+        ;(container.querySelector('[aria-label="Exclude ETH"]') as HTMLButtonElement).click()
+      })
+      expect(onToggleExclude).toHaveBeenCalledWith('eth', true)
+      await unmount(container, root)
+    })
+  })
 })

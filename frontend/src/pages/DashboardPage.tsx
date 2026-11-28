@@ -270,8 +270,11 @@ export default function DashboardPage({ setPage }: Props) {
 
   const recentEvents = recentEventsQuery.data?.events ?? []
 
+  // AUD-972: on phones (folio.css, max-width 760px) this root becomes a single
+  // column ordered total → chart → assets → events, with the In focus / news
+  // rail and the technical counters (holdings, priced assets) after them.
   return (
-    <div>
+    <div className="dashboard-page">
       <div className="page-header-row">
         <div>
           <div className="page-header-breadcrumb">Dashboard</div>
@@ -304,7 +307,7 @@ export default function DashboardPage({ setPage }: Props) {
 
       {/* Metric cards */}
       <div className="metrics-grid">
-        <section aria-label="Portfolio total" className="metric-card">
+        <section aria-label="Portfolio total" className="metric-card metric-card-total">
           <div className="metric-label">Portfolio Value</div>
           {totalValue !== null ? (
             <>
@@ -335,13 +338,13 @@ export default function DashboardPage({ setPage }: Props) {
           {totalValue === null && <div className="metric-note">No priced holdings yet</div>}
         </section>
 
-        <div className="metric-card">
+        <div className="metric-card metric-card-tech">
           <div className="metric-label">Tracked Holdings</div>
           <div className="metric-value metric-value-sm">{data.holdings.length}</div>
           <div className="metric-note">{trackedNote}</div>
         </div>
 
-        <div className="metric-card">
+        <div className="metric-card metric-card-tech">
           <div className="metric-label">Priced Assets</div>
           <div className="metric-value metric-value-sm">{pricedAllocations.length}</div>
           <div className="metric-note">{pricedAssetsNote}</div>
