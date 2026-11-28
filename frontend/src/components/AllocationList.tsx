@@ -270,7 +270,11 @@ function MobileAllocationRow({
         <span className="allocation-mrow-left">
           <span className="allocation-name">{item.name}</span>
           <span className="allocation-quantity">
-            {item.quantity !== null ? <QuantityValue value={item.quantity} symbol={item.symbol} /> : 'unknown'}
+            {item.quantity !== null ? (
+              <QuantityValue value={item.quantity} symbol={item.symbol} />
+            ) : (
+              'unknown'
+            )}
           </span>
         </span>
         <span className="allocation-mrow-right">
