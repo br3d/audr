@@ -263,6 +263,18 @@ describe('DashboardPage', () => {
       expect(container.textContent).toContain('$100.00')
       await unmount(container, root)
     })
+
+    // AUD-974: "Includes $0.00 from stale reads" was noise in the hero.
+    it('omits the stale contribution note when the stale amount is zero', async () => {
+      const { container, root } = mountWithData({
+        ...EMPTY_PORTFOLIO,
+        total_usd: '500.00',
+        priced_subtotal_usd: '500.00',
+        stale_contribution_usd: '0.00',
+      })
+      expect(container.textContent).not.toMatch(/from stale reads/i)
+      await unmount(container, root)
+    })
   })
 
   describe('24h change', () => {

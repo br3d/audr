@@ -331,7 +331,7 @@ export default function DashboardPage({ setPage }: Props) {
           {totalValue !== null && !isComplete && (
             <div className="metric-note text-warning">Subtotal (incomplete)</div>
           )}
-          {data.stale_contribution_usd !== null && (
+          {data.stale_contribution_usd !== null && !new Decimal(data.stale_contribution_usd).isZero() && (
             <div className="metric-note text-warning">
               Includes <MoneyValue value={data.stale_contribution_usd} /> from stale reads
             </div>

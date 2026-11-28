@@ -2655,6 +2655,10 @@ body {
   flex-wrap: wrap;
   font-size: var(--text-sm, 13px);
 }
+.infocus-item > .link-button {
+  align-self: flex-start;
+  font-size: var(--text-xs);
+}
 .infocus-summary {
   margin: 0;
   font-size: var(--text-xs);
