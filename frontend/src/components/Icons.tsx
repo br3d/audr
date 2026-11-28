@@ -140,6 +140,21 @@ export function IconPlus(props: IconProps) {
   )
 }
 
+export function IconCopy(props: IconProps) {
+  return (
+    <svg {...defaults} {...props}>
+      <rect x="7" y="7" width="10" height="10" rx="2" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M13 4.5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 export function IconX(props: IconProps) {
   return (
     <svg {...defaults} {...props}>

@@ -50,16 +50,20 @@ export default function AddWalletModal({ onAdded, onClose }: { onAdded: () => vo
     (addMutation.error ? errorMessage(addMutation.error, 'An unexpected error occurred.') : null)
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Add tracked address">
+    <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Add address">
       <div className="modal-box">
         <div className="modal-header">
-          <div className="modal-title">Add Tracked Address</div>
+          <div className="modal-title">Add address</div>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
             <IconX width={16} height={16} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} noValidate>
+          <p className="alert alert-info mb-12" role="note">
+            Watch-only — no wallet connection or signature is needed. AUDR only reads public balances for this
+            address and can never move funds.
+          </p>
           <div className="form-grid">
             <div className="form-group">
               <label htmlFor="wallet-address" className="form-label">
@@ -78,13 +82,12 @@ export default function AddWalletModal({ onAdded, onClose }: { onAdded: () => vo
                 aria-describedby="wallet-address-hint"
               />
               <p id="wallet-address-hint" className="form-hint">
-                Any valid public Ethereum mainnet address (0x + 40 hex characters). No proof of control is
-                required or verified.
+                Any public Ethereum mainnet address (0x + 40 hex characters). Ownership is not checked.
               </p>
             </div>
             <div className="form-group">
               <label htmlFor="wallet-label" className="form-label">
-                Label <span className="text-muted">(optional)</span>
+                Name <span className="text-muted">(optional)</span>
               </label>
               <input
                 id="wallet-label"
@@ -109,7 +112,7 @@ export default function AddWalletModal({ onAdded, onClose }: { onAdded: () => vo
               Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={submitting}>
-              {submitting ? 'Adding…' : 'Add tracked address'}
+              {submitting ? 'Adding…' : 'Add address'}
             </button>
           </div>
         </form>

@@ -11,17 +11,19 @@ vi.mock('../api/client', async () => {
     fetchEvents: vi.fn(),
     fetchAllowances: vi.fn(),
     fetchWallets: vi.fn(),
+    fetchPortfolio: vi.fn(),
     ApiError: MockApiError,
   }
 })
 
 import EventsPage from '../pages/EventsPage'
-import { fetchEvents, fetchAllowances, fetchWallets } from '../api/client'
+import { fetchEvents, fetchAllowances, fetchPortfolio, fetchWallets } from '../api/client'
 import type { EventsResponse, AllowancesResponse, OnchainEvent, Allowance, WalletItem } from '../api/client'
 
 const mockFetchEvents = vi.mocked(fetchEvents)
 const mockFetchAllowances = vi.mocked(fetchAllowances)
 const mockFetchWallets = vi.mocked(fetchWallets)
+const mockFetchPortfolio = vi.mocked(fetchPortfolio)
 
 const WALLET_1: WalletItem = {
   id: 'w1',
@@ -107,6 +109,7 @@ describe('EventsPage', () => {
     // Filters now live in the URL hash (AUD-353) — reset it so one test's
     // selections don't leak into the next.
     window.history.replaceState(null, '', '/')
+    mockFetchPortfolio.mockResolvedValue({ holdings: [], allocations: [] } as never)
   })
 
   afterEach(async () => {
@@ -138,7 +141,7 @@ describe('EventsPage', () => {
     mockFetchAllowances.mockResolvedValue(makeAllowancesResponse())
     ;({ container, root } = mountPage())
 
-    await vi.waitFor(() => expect(container.textContent).toMatch(/no events found/i))
+    await vi.waitFor(() => expect(container.textContent).toMatch(/no transfers yet/i))
     expect(container.querySelector('[aria-busy="true"]')).toBeNull()
   })
 
@@ -148,7 +151,7 @@ describe('EventsPage', () => {
     mockFetchAllowances.mockResolvedValue(makeAllowancesResponse())
     ;({ container, root } = mountPage())
 
-    await vi.waitFor(() => expect(container.textContent).toMatch(/no allowances found/i))
+    await vi.waitFor(() => expect(container.textContent).toMatch(/no approvals found/i))
   })
 
   it('refetches events with the selected wallet_id filter', async () => {
@@ -275,10 +278,98 @@ describe('EventsPage', () => {
     )
     ;({ container, root } = mountPage())
 
+    await vi.waitFor(() => expect(container.querySelector('tr.row-risk')).toBeTruthy())
+    // The row headline is "Unlimited"; the exact number lives in the details.
+    expect(container.textContent).not.toContain('340,282,366')
+    const details = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Details')!
+    await act(async () => {
+      details.click()
+    })
+
     // type(uint256).max-scale value — if this were ever coerced through
     // Number(), it would lose precision and no longer match the exact digits.
     await vi.waitFor(() =>
       expect(container.textContent).toContain('340,282,366,920,938,463,463,374,607,431,768,211,455'),
     )
+  })
+
+  it('splits activity and token approvals into tabs', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchEvents.mockResolvedValue(makeEventsResponse({ total: 1, events: [EVENT_1] }))
+    mockFetchAllowances.mockResolvedValue(
+      makeAllowancesResponse({ total: 1, allowances: [ALLOWANCE_UNLIMITED] }),
+    )
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() =>
+      expect(container.querySelector('table[aria-label="Token allowances"]')).toBeTruthy(),
+    )
+    const activityPanel = container.querySelector('#events-panel-activity') as HTMLElement
+    const approvalsPanel = container.querySelector('#events-panel-approvals') as HTMLElement
+    expect(activityPanel.hidden).toBe(false)
+    expect(approvalsPanel.hidden).toBe(true)
+
+    const approvalsTab = container.querySelector('#events-tab-approvals') as HTMLButtonElement
+    expect(approvalsTab.textContent).toContain('1 unlimited')
+    await act(async () => {
+      approvalsTab.click()
+    })
+    await vi.waitFor(() => expect(approvalsTab.getAttribute('aria-selected')).toBe('true'))
+    expect((container.querySelector('#events-panel-approvals') as HTMLElement).hidden).toBe(false)
+    expect((container.querySelector('#events-panel-activity') as HTMLElement).hidden).toBe(true)
+  })
+
+  it('says that approvals are current state, not a history of approval events', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchEvents.mockResolvedValue(makeEventsResponse())
+    mockFetchAllowances.mockResolvedValue(makeAllowancesResponse())
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toMatch(/current state, not a history/i))
+  })
+
+  it('names known tokens and scales their allowance to token units', async () => {
+    mockFetchPortfolio.mockResolvedValue({
+      holdings: [
+        { wallet_id: 'w1', asset_id: 'a1', contract_address: ALLOWANCE_LIMITED.token_address, decimals: 18 },
+      ],
+      allocations: [{ asset_id: 'a1', symbol: 'DAI' }],
+    } as never)
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchEvents.mockResolvedValue(makeEventsResponse())
+    mockFetchAllowances.mockResolvedValue(
+      makeAllowancesResponse({ total: 1, allowances: [ALLOWANCE_LIMITED] }),
+    )
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('0.5 DAI'))
+  })
+
+  it('shows a zero allowance as revoked', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchEvents.mockResolvedValue(makeEventsResponse())
+    mockFetchAllowances.mockResolvedValue(
+      makeAllowancesResponse({ total: 1, allowances: [{ ...ALLOWANCE_LIMITED, raw_amount: '0' }] }),
+    )
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('Revoked'))
+  })
+
+  it('shows an error state with Retry when activity fails to load', async () => {
+    const { MockApiError } = await import('./mockApiError')
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchEvents
+      .mockRejectedValueOnce(new MockApiError(500, 'boom'))
+      .mockResolvedValue(makeEventsResponse())
+    mockFetchAllowances.mockResolvedValue(makeAllowancesResponse())
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toMatch(/couldn’t load activity/i))
+    const retry = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Retry')!
+    await act(async () => {
+      retry.click()
+    })
+    await vi.waitFor(() => expect(container.textContent).toMatch(/no transfers yet/i))
   })
 })

@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { fetchWallets, triggerJob } from '../api/client'
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { fetchPortfolio, fetchWallets, triggerJob } from '../api/client'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
 import { IconPlus, IconRefresh } from '../components/Icons'
 import AddWalletModal from '../components/wallets/AddWalletModal'
 import WalletCard from '../components/wallets/WalletCard'
+import { walletValues } from '../portfolio/walletValue'
 
 export default function WalletsPage() {
   const queryClient = useQueryClient()
@@ -19,8 +20,17 @@ export default function WalletsPage() {
     getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   })
 
+  // AUD-975: card values come from the same snapshot as the dashboard total.
+  const portfolioQuery = useQuery({
+    queryKey: queryKeys.portfolio(),
+    queryFn: () => fetchPortfolio(),
+  })
+  const values = walletValues(portfolioQuery.data?.holdings ?? [])
+  const valueState = portfolioQuery.isPending ? 'loading' : portfolioQuery.isError ? 'error' : 'ready'
+
   function invalidate() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.wallets() })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.portfolio() })
   }
 
   const refreshAllMutation = useMutation({
@@ -31,9 +41,7 @@ export default function WalletsPage() {
   const discoverAllMutation = useMutation({
     mutationFn: () => triggerJob('discovery'),
     onSuccess: () =>
-      setJobMsg(
-        'Token discovery queued. Refreshing known balances does not discover new contracts outside catalog or manual coverage.',
-      ),
+      setJobMsg('Token search queued for every tracked address — new tokens appear once it finishes.'),
   })
 
   function handleRefresh() {
@@ -51,7 +59,7 @@ export default function WalletsPage() {
   const jobError = refreshAllMutation.error
     ? errorMessage(refreshAllMutation.error, 'Failed to queue refresh.')
     : discoverAllMutation.error
-      ? errorMessage(discoverAllMutation.error, 'Failed to queue discovery.')
+      ? errorMessage(discoverAllMutation.error, 'Failed to queue the token search.')
       : null
 
   if (isLoading) {
@@ -71,8 +79,8 @@ export default function WalletsPage() {
   return (
     <div>
       <p className="page-subheading">
-        Track any valid public Ethereum mainnet address. Labels are for your reference and do not imply that
-        this application verified ownership or control.
+        Watch-only: add any public Ethereum address — no wallet connection or signature needed. Names are for
+        your reference and do not imply ownership was verified.
       </p>
 
       <div className="toolbar mb-16">
@@ -95,9 +103,9 @@ export default function WalletsPage() {
           className="btn btn-secondary"
           onClick={handleDiscover}
           aria-label="Discover tokens (all)"
-          title="Discover tokens for every tracked address — spends an RPC call per address."
+          title="Search the token catalog for every tracked address — spends RPC calls per address."
         >
-          Discover tokens (all)
+          Search for tokens (all)
         </button>
         {jobMsg !== null && (
           <p role="status" className="muted-text">
@@ -115,7 +123,9 @@ export default function WalletsPage() {
         <div className="empty-state">
           <div className="empty-state-icon">👜</div>
           <div className="empty-state-text">No tracked addresses</div>
-          <div className="empty-state-hint">Add an Ethereum address to get started.</div>
+          <div className="empty-state-hint">
+            Add an Ethereum address to get started — watch-only, no wallet connection needed.
+          </div>
         </div>
       ) : (
         <>
@@ -124,6 +134,8 @@ export default function WalletsPage() {
               <WalletCard
                 key={w.id}
                 wallet={w}
+                value={values.get(w.id)}
+                valueState={valueState}
                 onChanged={invalidate}
                 onDeleted={(summary) => {
                   refreshAllMutation.reset()

@@ -379,14 +379,14 @@ export default function DashboardPage({ setPage }: Props) {
           <button type="button" className="btn btn-sm btn-secondary" onClick={() => setPage('assets')}>
             Manage assets
           </button>
-          {/* AUD-974: a filled portfolio doesn't need Add Wallet as its loudest
+          {/* AUD-974: a filled portfolio doesn't need Add address as its loudest
               button; it is the primary action only while there is nothing yet. */}
           <button
             type="button"
             className={`btn btn-sm ${hasHoldings ? 'btn-secondary' : 'btn-primary'}`}
             onClick={() => setPage('wallets')}
           >
-            + Add Wallet
+            + Add address
           </button>
         </div>
       </section>

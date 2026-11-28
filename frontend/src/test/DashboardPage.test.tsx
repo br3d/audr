@@ -434,7 +434,7 @@ describe('DashboardPage', () => {
       await unmount(container, root)
     })
 
-    it('calls setPage("wallets") when the + Add Wallet button is clicked', async () => {
+    it('calls setPage("wallets") when the + Add address button is clicked', async () => {
       const setPage = vi.fn()
       const container = document.createElement('div')
       document.body.appendChild(container)
@@ -451,7 +451,7 @@ describe('DashboardPage', () => {
         )
       })
       const button = Array.from(container.querySelectorAll('button')).find(
-        (b) => b.textContent === '+ Add Wallet',
+        (b) => b.textContent === '+ Add address',
       )!
       act(() => {
         button.click()

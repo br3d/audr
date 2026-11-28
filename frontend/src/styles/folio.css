@@ -1389,6 +1389,17 @@ body {
   color: var(--danger);
 }
 
+/* AUD-975: only destructive items turn red; the rest of a card menu stays neutral. */
+.row-menu-item-neutral:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.row-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .allocation-price-cell,
 .allocation-balance-cell {
   white-space: nowrap;
@@ -1960,12 +1971,62 @@ body {
   margin-bottom: 10px;
 }
 
+.wallet-card-identity {
+  flex: 1;
+  min-width: 0;
+}
+
+/* AUD-975: network · short address · copy on one line — never broken across lines. */
+.wallet-address-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.wallet-network {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
+  padding: 1px 8px;
+}
+
 .wallet-address {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-secondary);
-  word-break: break-all;
-  flex: 1;
+  white-space: nowrap;
+}
+
+.wallet-copy-btn {
+  padding: 2px 6px;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+
+.wallet-card-value {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.wallet-value {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.wallet-updated {
+  font-size: var(--text-xs);
+  margin-top: 2px;
+}
+
+.wallet-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .wallet-label {
@@ -2914,4 +2975,61 @@ body {
   .dashboard-page .dashboard-attention > * {
     order: 5;
   }
+}
+
+/* ----------------------------------------------------------------
+   AUD-975: Events tabs + token approvals
+   ---------------------------------------------------------------- */
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.events-toolbar {
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.table-folio td.nowrap {
+  white-space: nowrap;
+}
+
+.allowance-details-row td {
+  background: var(--bg-surface);
+}
+
+.allowance-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.allowance-details dt {
+  color: var(--text-muted);
+}
+
+.allowance-details dd {
+  margin: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+
+/* The exact uint256 can be 78 digits: let it wrap here, inside the details, rather than in the row. */
+.allowance-details dd.allowance-raw {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

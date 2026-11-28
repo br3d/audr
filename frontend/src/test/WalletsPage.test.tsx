@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -9,6 +9,7 @@ vi.mock('../api/client', async () => {
   const { MockApiError } = await import('./mockApiError')
   return {
     fetchWallets: vi.fn(),
+    fetchPortfolio: vi.fn(),
     addWallet: vi.fn(),
     patchWallet: vi.fn(),
     triggerJob: vi.fn(),
@@ -17,12 +18,51 @@ vi.mock('../api/client', async () => {
 })
 
 import WalletsPage from '../pages/WalletsPage'
-import { fetchWallets, patchWallet, triggerJob } from '../api/client'
-import type { WalletItem } from '../api/client'
+import { fetchPortfolio, fetchWallets, patchWallet, triggerJob } from '../api/client'
+import type { Holding, PortfolioResponse, WalletItem } from '../api/client'
 
 const mockFetchWallets = vi.mocked(fetchWallets)
 const mockPatchWallet = vi.mocked(patchWallet)
 const mockTriggerJob = vi.mocked(triggerJob)
+const mockFetchPortfolio = vi.mocked(fetchPortfolio)
+
+function holding(overrides: Partial<Holding>): Holding {
+  return {
+    wallet_id: 'w1',
+    asset_id: 'eth',
+    contract_address: null,
+    is_native: true,
+    raw_balance: '1',
+    decimals: 18,
+    quantity: '1',
+    price_usd: '1000',
+    value_usd: '1000',
+    included: true,
+    metadata_source: 'catalog',
+    read_status: 'ok',
+    block_time: null,
+    observed_at: '2026-01-01T00:00:00Z',
+    last_success_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function makePortfolio(holdings: Holding[]): PortfolioResponse {
+  return { holdings, allocations: [] } as unknown as PortfolioResponse
+}
+
+function buttonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll('button')).find((b) => b.textContent === text) as
+    HTMLButtonElement | undefined
+}
+
+async function openMenu(container: HTMLElement) {
+  const trigger = container.querySelector('button[aria-haspopup="menu"]') as HTMLButtonElement
+  expect(trigger).toBeTruthy()
+  await act(async () => {
+    trigger.click()
+  })
+}
 
 const WALLET_1: WalletItem = {
   id: 'w1',
@@ -60,6 +100,10 @@ describe('WalletsPage', () => {
   let container: HTMLDivElement
   let root: Root
 
+  beforeEach(() => {
+    mockFetchPortfolio.mockResolvedValue(makePortfolio([]))
+  })
+
   afterEach(async () => {
     await act(async () => {
       root.unmount()
@@ -81,12 +125,13 @@ describe('WalletsPage', () => {
     mockPatchWallet.mockResolvedValue(noLabelWallet)
     ;({ container, root } = mountPage())
 
-    await vi.waitFor(() => expect(container.textContent).toContain('(no label)'))
+    await vi.waitFor(() => expect(container.textContent).toContain('Unnamed address'))
 
-    // Click Edit button
-    const editBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Edit')!
+    // Rename lives in the ⋯ menu (AUD-975)
+    await openMenu(container)
+    const renameBtn = buttonByText(container, 'Rename')!
     await act(async () => {
-      editBtn.click()
+      renameBtn.click()
     })
 
     // Input starts empty; submit the form immediately
@@ -229,22 +274,94 @@ describe('WalletsPage', () => {
     expect(mockTriggerJob).not.toHaveBeenCalledWith('balances', WALLET_1.id)
   })
 
-  it('disables per-card job buttons for a non-tracked wallet', async () => {
+  it('offers Resume tracking as the main action for a non-tracked wallet', async () => {
     const stoppedWallet = { ...WALLET_1, tracking_active: false }
     mockFetchWallets.mockResolvedValue(makeWalletsResponse([stoppedWallet]))
+    mockPatchWallet.mockResolvedValue({ ...stoppedWallet, tracking_active: true })
     ;({ container, root } = mountPage())
 
     await vi.waitFor(() => expect(container.textContent).toContain('My Cold Wallet'))
 
-    const refreshBtn = container.querySelector(
-      `button[aria-label="Refresh balances for ${WALLET_1.address}"]`,
+    expect(
+      container.querySelector(`button[aria-label="Refresh balances for ${WALLET_1.address}"]`),
+    ).toBeNull()
+    expect(container.querySelector(`button[aria-label="Discover tokens for ${WALLET_1.address}"]`)).toBeNull()
+    expect(container.textContent).toContain('Not tracked')
+
+    const resume = container.querySelector(
+      `button[aria-label="Resume tracking ${WALLET_1.address}"]`,
     ) as HTMLButtonElement
-    const discoverBtn = container.querySelector(
-      `button[aria-label="Discover tokens for ${WALLET_1.address}"]`,
-    ) as HTMLButtonElement
-    expect(refreshBtn.disabled).toBe(true)
-    expect(discoverBtn.disabled).toBe(true)
-    expect(refreshBtn.title).toMatch(/resume tracking/i)
-    expect(discoverBtn.title).toMatch(/resume tracking/i)
+    await act(async () => {
+      resume.click()
+    })
+    expect(mockPatchWallet).toHaveBeenCalledWith('w1', { tracking_active: true })
+  })
+
+  it('shows the wallet value and last update from the portfolio snapshot', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    mockFetchPortfolio.mockResolvedValue(
+      makePortfolio([
+        holding({ asset_id: 'eth', value_usd: '1000.50' }),
+        holding({ asset_id: 'usdc', value_usd: '250.25', last_success_at: new Date().toISOString() }),
+        // Excluded assets stay out of the card, as they do out of the total.
+        holding({ asset_id: 'junk', value_usd: '99999', included: false }),
+        holding({ wallet_id: 'other', value_usd: '5' }),
+      ]),
+    )
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('$1,250.75'))
+    expect(container.textContent).toMatch(/Updated (just now|\d+ min ago)/)
+  })
+
+  it('shows the network, a short address and a copy button instead of the full address', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('My Cold Wallet'))
+    expect(container.textContent).toContain('Ethereum')
+    expect(container.textContent).toContain('0xABCD…ef12')
+    expect(container.querySelector(`button[aria-label="Copy address ${WALLET_1.address}"]`)).toBeTruthy()
+  })
+
+  it('keeps a single main action on the card and moves Stop tracking and Delete into the ⋯ menu', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('My Cold Wallet'))
+    expect(container.querySelector(`button[aria-label="Delete ${WALLET_1.address} permanently"]`)).toBeNull()
+    expect(container.querySelector('button[aria-label="Stop tracking this address"]')).toBeNull()
+
+    await openMenu(container)
+    expect(
+      container.querySelector(`button[aria-label="Delete ${WALLET_1.address} permanently"]`),
+    ).toBeTruthy()
+    expect(container.querySelector('button[aria-label="Stop tracking this address"]')).toBeTruthy()
+  })
+
+  it('explains a token search that never ran in plain words', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('Token search hasn’t run yet'))
+    expect(container.textContent).not.toContain('Discovery not started')
+    expect(buttonByText(container, 'Search for tokens')).toBeTruthy()
+  })
+
+  it('uses one name for adding an address and says it is watch-only', async () => {
+    mockFetchWallets.mockResolvedValue(makeWalletsResponse())
+    ;({ container, root } = mountPage())
+
+    await vi.waitFor(() => expect(container.textContent).toContain('My Cold Wallet'))
+    const add = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Add address'),
+    )!
+    await act(async () => {
+      add.click()
+    })
+    const dialog = container.querySelector('[role="dialog"]')!
+    expect(dialog.getAttribute('aria-label')).toBe('Add address')
+    expect(dialog.textContent).toMatch(/watch-only/i)
+    expect(dialog.textContent).toMatch(/no wallet connection/i)
   })
 })
