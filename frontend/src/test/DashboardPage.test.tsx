@@ -664,7 +664,7 @@ describe('DashboardPage', () => {
       await unmount(container, root)
     })
 
-    it('puts the structure beside the chart, then assets, then events beside In focus + news (AUD-974)', async () => {
+    it('puts the structure beside the chart, In focus under it, then assets, then events beside news (AUD-974, AUD-978)', async () => {
       mockFetchHistory.mockResolvedValue({
         period: '30d' as const,
         items: [historyPoint({ total_value_usd: '4000.00' })],
@@ -683,15 +683,16 @@ describe('DashboardPage', () => {
       })
       expect(container.querySelector('.dashboard-left > [aria-label="Portfolio value history"]')).toBeTruthy()
       expect(container.querySelector('.dashboard-right > [aria-label="Allocation summary"]')).toBeTruthy()
+      expect(container.querySelector('.dashboard-right > [aria-label="In focus"]')).toBeTruthy()
       const order = Array.from(
         container.querySelectorAll(
           [
             'Portfolio total',
             'Portfolio value history',
             'Allocation summary',
+            'In focus',
             'Asset allocation',
             'Recent events',
-            'In focus',
             'My assets news',
           ]
             .map((l) => `section[aria-label="${l}"]`)
@@ -702,9 +703,9 @@ describe('DashboardPage', () => {
         'Portfolio total',
         'Portfolio value history',
         'Allocation summary',
+        'In focus',
         'Asset allocation',
         'Recent events',
-        'In focus',
         'My assets news',
       ])
       await unmount(container, root)
@@ -778,7 +779,7 @@ describe('DashboardPage', () => {
   })
 
   describe('attention row', () => {
-    it('keeps In focus and compact news together below the assets, with no per-asset news stack', async () => {
+    it('keeps only the compact news below the assets (In focus moved beside the chart), with no per-asset news stack', async () => {
       const { container, root } = mountWithData({
         ...EMPTY_PORTFOLIO,
         total_usd: '4000.00',
@@ -788,7 +789,7 @@ describe('DashboardPage', () => {
       const labels = Array.from(container.querySelectorAll('.dashboard-attention > section')).map((e) =>
         e.getAttribute('aria-label'),
       )
-      expect(labels).toEqual(['In focus', 'My assets news'])
+      expect(labels).toEqual(['My assets news'])
       expect(container.querySelector('[aria-label="Asset news"]')).toBeNull()
       await unmount(container, root)
     })

@@ -818,7 +818,7 @@ body {
   color: var(--text-muted);
 }
 
-/* Bottom row: recent events beside In focus + compact news. */
+/* Bottom row: recent events beside compact news (In focus sits under Structure, AUD-978). */
 .dashboard-bottom {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);

@@ -300,6 +300,7 @@ export default function DashboardPage({ setPage }: Props) {
   // that used to be two equal metric cards are a data-quality disclosure now.
   // On phones (folio.css, max-width 760px) the grids flatten into one column
   // ordered hero → chart → assets → events → structure / In focus / news.
+  // AUD-978: on desktop In focus sits under Structure, beside the chart.
   return (
     <div className="dashboard-page">
       <section aria-label="Portfolio total" className="dashboard-hero">
@@ -407,7 +408,9 @@ export default function DashboardPage({ setPage }: Props) {
         </p>
       )}
 
-      {/* Row 1 — what changed: the value chart with the structure beside it. */}
+      {/* Row 1 — what changed: the value chart with the structure beside it,
+          and (AUD-978) In focus under the structure, filling the column the
+          tall chart leaves empty. */}
       <div className="dashboard-grid">
         <div className="dashboard-left">
           {!historyQuery.isLoading &&
@@ -450,6 +453,7 @@ export default function DashboardPage({ setPage }: Props) {
               <AllocationBar items={pricedAllocations} />
             </section>
           )}
+          <InFocusPanel allocations={data.allocations} setPage={setPage} />
         </div>
       </div>
 
@@ -473,7 +477,7 @@ export default function DashboardPage({ setPage }: Props) {
         )
       )}
 
-      {/* Row 3 — recent events beside the attention list and compact news. */}
+      {/* Row 3 — recent events beside the compact news. */}
       <div className="dashboard-bottom">
         <section aria-label="Recent events" className="mb-20 dashboard-events">
           <div className="row-between mb-12">
@@ -504,7 +508,6 @@ export default function DashboardPage({ setPage }: Props) {
         </section>
 
         <div className="dashboard-attention">
-          <InFocusPanel allocations={data.allocations} setPage={setPage} />
           <MyAssetsNewsPanel assets={pricedAllocations} setPage={setPage} />
         </div>
       </div>
