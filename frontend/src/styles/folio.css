@@ -878,6 +878,31 @@ body {
   }
 }
 
+/* AUD-980: two-column layout with the chart shown — the right column takes
+   the row height the chart sets (height 0 contributes nothing to the row;
+   min-height 100% then fills it). In focus gets what Structure leaves and its
+   list scrolls inside, so the panel never makes the row taller than the chart. */
+@media (min-width: 1001px) {
+  .dashboard-grid--fit {
+    align-items: stretch;
+  }
+  .dashboard-grid--fit .dashboard-right {
+    height: 0;
+    min-height: 100%;
+  }
+  .dashboard-grid--fit .dashboard-right > .infocus {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .dashboard-grid--fit .dashboard-right .infocus-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
 /* ----------------------------------------------------------------
    Page header (breadcrumb + title + subtitle + primary action)
    ---------------------------------------------------------------- */
