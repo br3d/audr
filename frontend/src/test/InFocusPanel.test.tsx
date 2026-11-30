@@ -110,7 +110,7 @@ describe('InFocusPanel', () => {
     expect(container.textContent).not.toMatch(/\bAI\b/)
   })
 
-  it('orders signals, caps at 4, shows count and +N more linking to Events', async () => {
+  it('orders signals, caps at 3 (AUD-980), shows count and +N more linking to Events', async () => {
     mAlerts.mockResolvedValue(
       alertsResp([alert({ id: 'w', severity: 'warning', article_title: 'Warn title' }), alert({ id: 'c' })]),
     )
@@ -119,13 +119,14 @@ describe('InFocusPanel', () => {
     const { container, setPage } = await mount([move()])
     expect(container.textContent).toContain('5 signals')
     const items = Array.from(container.querySelectorAll('li.infocus-item'))
-    expect(items).toHaveLength(4)
+    expect(items).toHaveLength(3)
     expect(items[0].textContent).toContain('Bridge exploited')
     expect(items[0].querySelector('.pill.risk')).toBeTruthy()
     expect(items[1].querySelector('.pill.warn')).toBeTruthy()
     expect(items[2].textContent).toContain('ETH −12.4% in 24h · 50% of portfolio')
-    expect(items[3].textContent).toContain('Unlimited allowance')
-    const more = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '+1 more')!
+    // The allowances rank after the move and fall into "+2 more".
+    expect(container.textContent).not.toContain('Unlimited allowance')
+    const more = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '+2 more')!
     act(() => more.click())
     expect(setPage).toHaveBeenCalledWith('events')
     const link = container.querySelector('a[href="https://example.com/x"]')!

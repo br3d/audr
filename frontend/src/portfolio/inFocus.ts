@@ -4,8 +4,9 @@ import { shortenAddress } from './events'
 
 /** A 24h move at or beyond this many percent (either direction) is a signal. */
 export const MARKET_MOVE_THRESHOLD_PCT = 10
-/** Panel shows at most this many items; the rest collapse into "+N more". */
-export const IN_FOCUS_MAX_ITEMS = 4
+/** Panel shows at most this many items; the rest collapse into "+N more".
+ *  AUD-980: 3, so the panel fits under Structure beside the chart. */
+export const IN_FOCUS_MAX_ITEMS = 3
 /** Mentioning "N% of portfolio" on a market move needs at least this share. */
 const PORTFOLIO_SHARE_MIN_PCT = 1
 

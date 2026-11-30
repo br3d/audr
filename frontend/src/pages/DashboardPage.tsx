@@ -301,6 +301,12 @@ export default function DashboardPage({ setPage }: Props) {
   // On phones (folio.css, max-width 760px) the grids flatten into one column
   // ordered hero → chart → assets → events → structure / In focus / news.
   // AUD-978: on desktop In focus sits under Structure, beside the chart.
+  const hasHistoryChart =
+    !historyQuery.isLoading &&
+    !historyQuery.isError &&
+    !!historyQuery.data &&
+    historyQuery.data.items.length > 0
+
   return (
     <div className="dashboard-page">
       <section aria-label="Portfolio total" className="dashboard-hero">
@@ -411,37 +417,37 @@ export default function DashboardPage({ setPage }: Props) {
       {/* Row 1 — what changed: the value chart with the structure beside it,
           and (AUD-978) In focus under the structure, filling the column the
           tall chart leaves empty. */}
-      <div className="dashboard-grid">
+      {/* AUD-980: with the chart shown, the right column is pinned to the
+          chart's height (folio.css .dashboard-grid--fit) — In focus fills what
+          is left and scrolls inside instead of stretching the row. */}
+      <div className={hasHistoryChart ? 'dashboard-grid dashboard-grid--fit' : 'dashboard-grid'}>
         <div className="dashboard-left">
-          {!historyQuery.isLoading &&
-            !historyQuery.isError &&
-            historyQuery.data &&
-            historyQuery.data.items.length > 0 && (
-              <section aria-label="Portfolio value history" className="card mb-20">
-                <div className="card-header">
-                  <div className="card-title card-title-chart">
-                    Portfolio value
-                    <HistoryQualityNotices points={historyQuery.data.items} />
-                  </div>
-                  <div className="range-switcher" role="group" aria-label="History range">
-                    {RANGE_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className="range-switcher-btn"
-                        aria-pressed={historyPeriod === opt.value}
-                        onClick={() => setHistoryPeriod(opt.value)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+          {hasHistoryChart && historyQuery.data && (
+            <section aria-label="Portfolio value history" className="card mb-20">
+              <div className="card-header">
+                <div className="card-title card-title-chart">
+                  Portfolio value
+                  <HistoryQualityNotices points={historyQuery.data.items} />
                 </div>
-                <Suspense fallback={<div className="chart-loading" aria-busy="true" />}>
-                  <HistoryChart points={historyQuery.data.items} period={historyPeriod} />
-                </Suspense>
-              </section>
-            )}
+                <div className="range-switcher" role="group" aria-label="History range">
+                  {RANGE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className="range-switcher-btn"
+                      aria-pressed={historyPeriod === opt.value}
+                      onClick={() => setHistoryPeriod(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <Suspense fallback={<div className="chart-loading" aria-busy="true" />}>
+                <HistoryChart points={historyQuery.data.items} period={historyPeriod} />
+              </Suspense>
+            </section>
+          )}
         </div>
 
         <div className="dashboard-right">
