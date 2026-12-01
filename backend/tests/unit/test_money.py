@@ -138,3 +138,16 @@ class TestFormatDecimal:
         big = Decimal("1234567890.123456789")
         result = format_decimal(big, places=6)
         assert result == "1234567890.123456"
+
+    def test_value_beyond_default_precision_does_not_raise(self) -> None:
+        # AUD-984: a spam-token transfer of 1e10+ units at 18 places needs
+        # more than the default 28 digits; quantize used to raise
+        # InvalidOperation and 500 the Events endpoint.
+        assert format_decimal(Decimal("12345678901")) == "12345678901.000000000000000000"
+
+    def test_max_uint256_quantity(self) -> None:
+        raw = 2**256 - 1
+        result = format_decimal(raw_to_quantity(raw, 18))
+        whole, frac = result.split(".")
+        assert len(frac) == 18
+        assert whole.startswith("115792089237316195423570985")

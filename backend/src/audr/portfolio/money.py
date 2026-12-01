@@ -9,7 +9,7 @@ Rules:
 
 from __future__ import annotations
 
-from decimal import ROUND_DOWN, Decimal
+from decimal import ROUND_DOWN, Decimal, localcontext
 
 
 class DecimalsRangeError(ValueError):
@@ -59,4 +59,10 @@ def format_decimal(value: Decimal, *, places: int = 18) -> str:
     if places < 0:
         raise ValueError(f"places must be non-negative, got {places}")
     quantizer = Decimal(10) ** -places
-    return format(value.quantize(quantizer, rounding=ROUND_DOWN), "f")
+    # AUD-984: quantize() raises InvalidOperation when the result needs more
+    # digits than the context precision (default 28). A spam-token transfer
+    # of >= 1e10 units at 18 places already needs 29+, which 500'd the whole
+    # Events page. Size the precision to the value instead.
+    with localcontext() as ctx:
+        ctx.prec = max(ctx.prec, value.adjusted() + places + 2)
+        return format(value.quantize(quantizer, rounding=ROUND_DOWN), "f")
