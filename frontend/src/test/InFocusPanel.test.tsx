@@ -110,7 +110,7 @@ describe('InFocusPanel', () => {
     expect(container.textContent).not.toMatch(/\bAI\b/)
   })
 
-  it('orders signals, caps at 3 (AUD-980), shows count and +N more linking to Events', async () => {
+  it('orders signals, caps at 3 (AUD-980), shows count and +N more expanding in place (AUD-985)', async () => {
     mAlerts.mockResolvedValue(
       alertsResp([alert({ id: 'w', severity: 'warning', article_title: 'Warn title' }), alert({ id: 'c' })]),
     )
@@ -128,7 +128,13 @@ describe('InFocusPanel', () => {
     expect(container.textContent).not.toContain('Unlimited allowance')
     const more = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '+2 more')!
     act(() => more.click())
-    expect(setPage).toHaveBeenCalledWith('events')
+    expect(setPage).not.toHaveBeenCalled()
+    expect(container.querySelectorAll('li.infocus-item')).toHaveLength(5)
+    expect(container.textContent).toContain('Unlimited allowance')
+    const less = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Show less')!
+    expect(less.getAttribute('aria-expanded')).toBe('true')
+    act(() => less.click())
+    expect(container.querySelectorAll('li.infocus-item')).toHaveLength(3)
     const link = container.querySelector('a[href="https://example.com/x"]')!
     expect(link.getAttribute('target')).toBe('_blank')
   })
