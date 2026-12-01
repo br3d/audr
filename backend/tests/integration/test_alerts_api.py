@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
 
 import pytest
 from sqlalchemy import text
@@ -16,15 +17,22 @@ pytestmark = pytest.mark.integration
 async def _clean_tables(
     db_session_factory: async_sessionmaker[AsyncSession],
     test_secret_key: str,
-) -> None:
-    async with db_session_factory() as session:
-        async with session.begin():
-            await session.execute(text("DELETE FROM news_alert"))
-            await session.execute(text("DELETE FROM asset_news"))
-            await session.execute(text("DELETE FROM asset"))
-            await session.execute(text("DELETE FROM session"))
-            await session.execute(text("DELETE FROM login_attempt"))
-            await session.execute(text("DELETE FROM owner"))
+) -> AsyncIterator[None]:
+    # Before AND after: a module that ends with articles still in `asset_news`
+    # breaks the next module's bare `DELETE FROM asset` on the FK.
+    async def _wipe() -> None:
+        async with db_session_factory() as session:
+            async with session.begin():
+                await session.execute(text("DELETE FROM news_alert"))
+                await session.execute(text("DELETE FROM asset_news"))
+                await session.execute(text("DELETE FROM asset"))
+                await session.execute(text("DELETE FROM session"))
+                await session.execute(text("DELETE FROM login_attempt"))
+                await session.execute(text("DELETE FROM owner"))
+
+    await _wipe()
+    yield
+    await _wipe()
 
 
 async def _seed_asset(
@@ -236,3 +244,23 @@ async def test_requires_session(seeded_client) -> None:
     client.cookies.clear()
     r = await client.get("/api/v1/alerts")
     assert r.status_code == 401
+
+
+async def test_mark_all_read(
+    seeded_client, db_session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    client, csrf = seeded_client
+    asset_id = await _seed_asset(db_session_factory)
+    await _seed_alert(db_session_factory, asset_id=asset_id, read_at="2026-01-01T00:00:00Z")
+    await _seed_alert(db_session_factory, asset_id=asset_id)
+    await _seed_alert(db_session_factory, asset_id=asset_id)
+
+    assert (await client.post("/api/v1/alerts/read-all")).status_code == 403
+
+    r = await client.post("/api/v1/alerts/read-all", headers={"x-csrf-token": csrf})
+    assert r.status_code == 200
+    assert r.json()["marked"] == 2
+    listing = (await client.get("/api/v1/alerts")).json()
+    assert listing["unread_count"] == 0
+    # The already-read alert keeps its original timestamp.
+    assert any(a["read_at"].startswith("2026-01-01") for a in listing["alerts"])

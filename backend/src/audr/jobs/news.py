@@ -847,6 +847,7 @@ async def _upsert_news(
     first being seen (a Snapshot proposal moving active -> closed) must
     update the existing row rather than duplicate it or go stale — the
     `WHERE` clause keeps a no-op re-poll from touching the row at all.
+    A real change clears `read_at` so the item shows as "New" again (AUD-979).
     """
     result = await session.execute(
         sa.text(
@@ -860,7 +861,8 @@ async def _upsert_news(
             ON CONFLICT (asset_id, source, external_id) DO UPDATE SET
               title = EXCLUDED.title,
               url = EXCLUDED.url,
-              news_site = EXCLUDED.news_site
+              news_site = EXCLUDED.news_site,
+              read_at = NULL
             WHERE asset_news.title IS DISTINCT FROM EXCLUDED.title
                OR asset_news.url IS DISTINCT FROM EXCLUDED.url
                OR asset_news.news_site IS DISTINCT FROM EXCLUDED.news_site

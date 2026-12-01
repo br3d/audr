@@ -4,6 +4,7 @@ import type { AssetNewsItem } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import type { MainPage } from './Layout'
 import type { NewsFeedAsset } from './NewsFeed'
+import { useNewsRead } from '../news/useNewsRead'
 
 const COMPACT_NEWS_LIMIT = 3
 
@@ -46,6 +47,7 @@ export default function MyAssetsNewsPanel({ assets, setPage }: Props) {
   merged.sort((a, b) => b.item.published_at.localeCompare(a.item.published_at))
   const top = merged.slice(0, COMPACT_NEWS_LIMIT)
   const loading = results.length > 0 && results.every((r) => r.isLoading)
+  const { markRead } = useNewsRead()
 
   return (
     <section aria-label="My assets news" className="card mb-20">
@@ -64,15 +66,33 @@ export default function MyAssetsNewsPanel({ assets, setPage }: Props) {
       ) : (
         <ul role="list" className="news-list">
           {top.map(({ symbol, item }) => (
-            <li key={item.id} className="news-item">
+            <li key={item.id} className={`news-item${item.read_at ? ' news-item--read' : ''}`}>
               <div className="infocus-head">
                 <span className="pill">{symbol}</span>
+                {!item.read_at && <span className="badge badge-info">New</span>}
                 <span className="text-secondary">{relativeTime(item.published_at)}</span>
               </div>
-              <a href={item.url} target="_blank" rel="noopener noreferrer" className="news-item-title">
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="news-item-title"
+                onClick={() => markRead(item)}
+                onAuxClick={() => markRead(item)}
+              >
                 {item.title}
               </a>
-              <div className="news-item-meta text-secondary">{item.news_site}</div>
+              <div className="news-item-meta text-secondary">
+                {item.news_site}
+                {!item.read_at && (
+                  <>
+                    {' · '}
+                    <button type="button" className="link-button" onClick={() => markRead(item)}>
+                      Mark read
+                    </button>
+                  </>
+                )}
+              </div>
             </li>
           ))}
         </ul>

@@ -781,6 +781,17 @@ export function fetchAssetNews(assetId: string, limit: number, offset: number): 
   return get<AssetNewsResponse>(`/assets/${assetId}/news?${params.toString()}`)
 }
 
+export type NewsReadResponse = components['schemas']['NewsReadResponse']
+export type NewsReadAllResponse = components['schemas']['NewsReadAllResponse']
+
+export function markNewsRead(newsId: string): Promise<NewsReadResponse> {
+  return post<NewsReadResponse>(`/news/${newsId}/read`)
+}
+
+export function markAssetNewsRead(assetId: string): Promise<NewsReadAllResponse> {
+  return post<NewsReadAllResponse>(`/assets/${assetId}/news/read-all`)
+}
+
 // --- News alerts types ---
 
 export type AlertItem = components['schemas']['AlertItem']
@@ -797,6 +808,12 @@ export function fetchAlerts(unreadOnly = false): Promise<AlertsResponse> {
 
 export function markAlertRead(alertId: string): Promise<AlertReadResponse> {
   return post<AlertReadResponse>(`/alerts/${alertId}/read`)
+}
+
+export type AlertReadAllResponse = components['schemas']['AlertReadAllResponse']
+
+export function markAllAlertsRead(): Promise<AlertReadAllResponse> {
+  return post<AlertReadAllResponse>('/alerts/read-all')
 }
 
 // --- Events & allowances types ---

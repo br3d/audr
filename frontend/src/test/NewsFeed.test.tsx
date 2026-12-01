@@ -11,11 +11,13 @@ vi.mock('../api/client', async () => {
   return {
     ...actual,
     fetchAssetNews: vi.fn(),
+    markNewsRead: vi.fn(),
+    markAssetNewsRead: vi.fn(),
   }
 })
 
 import NewsFeed from '../components/NewsFeed'
-import { fetchAssetNews, ApiError } from '../api/client'
+import { fetchAssetNews, markAssetNewsRead, markNewsRead, ApiError } from '../api/client'
 
 const mockFetchAssetNews = vi.mocked(fetchAssetNews)
 
@@ -26,6 +28,7 @@ function makeResponse(overrides: Partial<AssetNewsResponse> = {}): AssetNewsResp
   return {
     asset_id: 'asset-eth',
     total: 0,
+    unread_count: 0,
     limit: 5,
     offset: 0,
     news: [],
@@ -255,5 +258,72 @@ describe('NewsFeed', () => {
     )
     expect(loadMoreAfter).toBeFalsy()
     await unmount(container, root)
+  })
+
+  describe('read state (AUD-979)', () => {
+    const article = (id: string, read_at: string | null) => ({
+      id,
+      source: 'gdelt',
+      title: `Title ${id}`,
+      url: `https://example.com/${id}`,
+      news_site: 'Example',
+      thumbnail_url: null,
+      published_at: '2026-06-01T00:00:00Z',
+      fetched_at: '2026-06-01T00:00:00Z',
+      read_at,
+    })
+
+    it('shows the unread count, New on unread rows, and dims read rows', async () => {
+      mockFetchAssetNews.mockResolvedValue(
+        makeResponse({
+          total: 2,
+          unread_count: 1,
+          news: [article('n1', null), article('n2', '2026-06-02T00:00:00Z')],
+        }),
+      )
+      const { container, root } = mount(React.createElement(NewsFeed, { items: [ETH_ITEM] }))
+      await flush()
+      expect(container.textContent).toContain('1 new')
+      const [unread, read] = Array.from(container.querySelectorAll('li.news-item'))
+      expect(unread.querySelector('.news-item-new')).toBeTruthy()
+      expect(read.querySelector('.news-item-new')).toBeNull()
+      expect(read.classList.contains('news-item--read')).toBe(true)
+      await unmount(container, root)
+    })
+
+    it('opening an unread headline marks it read', async () => {
+      mockFetchAssetNews.mockResolvedValue(
+        makeResponse({ total: 1, unread_count: 1, news: [article('n1', null)] }),
+      )
+      vi.mocked(markNewsRead).mockResolvedValue({ id: 'n1', read_at: '2026-06-02T00:00:00Z' })
+      const { container, root } = mount(React.createElement(NewsFeed, { items: [ETH_ITEM] }))
+      await flush()
+      container.addEventListener('click', (e) => e.preventDefault())
+      await act(async () => (container.querySelector('a.news-item-title') as HTMLAnchorElement).click())
+      await flush()
+      expect(markNewsRead).toHaveBeenCalledWith('n1')
+      await unmount(container, root)
+    })
+
+    it('"Mark all read" clears the asset and hides once nothing is unread', async () => {
+      mockFetchAssetNews.mockResolvedValueOnce(
+        makeResponse({ total: 2, unread_count: 2, news: [article('n1', null), article('n2', null)] }),
+      )
+      mockFetchAssetNews.mockResolvedValue(
+        makeResponse({ total: 2, unread_count: 0, news: [article('n1', 'x'), article('n2', 'x')] }),
+      )
+      vi.mocked(markAssetNewsRead).mockResolvedValue({ asset_id: 'asset-eth', marked: 2 })
+      const { container, root } = mount(React.createElement(NewsFeed, { items: [ETH_ITEM] }))
+      await flush()
+      const btn = Array.from(container.querySelectorAll('button')).find(
+        (b) => b.textContent === 'Mark all read',
+      )!
+      await act(async () => btn.click())
+      await flush()
+      expect(markAssetNewsRead).toHaveBeenCalledWith('asset-eth')
+      expect(container.textContent).not.toContain('Mark all read')
+      expect(container.querySelector('.news-item-new')).toBeNull()
+      await unmount(container, root)
+    })
   })
 })

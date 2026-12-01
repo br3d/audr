@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alerts/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark All Alerts Read
+         * @description Mark every unread alert read; returns how many changed.
+         */
+        post: operations["mark_all_alerts_read_api_v1_alerts_read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/alerts/{alert_id}/read": {
         parameters: {
             query?: never;
@@ -175,6 +195,26 @@ export interface paths {
         get: operations["get_asset_news_api_v1_assets__asset_id__news_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{asset_id}/news/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Asset News Read
+         * @description Mark every unread headline of *asset_id* read; returns how many changed.
+         */
+        post: operations["mark_asset_news_read_api_v1_assets__asset_id__news_read_all_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -716,6 +756,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/news/{news_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark News Read
+         * @description Mark one headline read. Idempotent: re-marking keeps the first read_at.
+         */
+        post: operations["mark_news_read_api_v1_news__news_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/portfolio": {
         parameters: {
             query?: never;
@@ -1172,6 +1232,11 @@ export interface components {
             /** Summary */
             summary: string;
         };
+        /** AlertReadAllResponse */
+        AlertReadAllResponse: {
+            /** Marked */
+            marked: number;
+        };
         /** AlertReadResponse */
         AlertReadResponse: {
             /** Id */
@@ -1403,6 +1468,8 @@ export interface components {
             news_site: string;
             /** Published At */
             published_at: string;
+            /** Read At */
+            read_at?: string | null;
             /** Source */
             source: string;
             /** Summary */
@@ -1449,6 +1516,11 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
+            /**
+             * Unread Count
+             * @default 0
+             */
+            unread_count: number;
         };
         /** AssetSeriesPointOut */
         AssetSeriesPointOut: {
@@ -2094,6 +2166,20 @@ export interface components {
             importance_threshold: number;
             /** Revision */
             revision: number;
+        };
+        /** NewsReadAllResponse */
+        NewsReadAllResponse: {
+            /** Asset Id */
+            asset_id: string;
+            /** Marked */
+            marked: number;
+        };
+        /** NewsReadResponse */
+        NewsReadResponse: {
+            /** Id */
+            id: string;
+            /** Read At */
+            read_at: string;
         };
         /** OnchainEventResponse */
         OnchainEventResponse: {
@@ -2822,6 +2908,39 @@ export interface operations {
             };
         };
     };
+    mark_all_alerts_read_api_v1_alerts_read_all_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                sid?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlertReadAllResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     mark_alert_read_api_v1_alerts__alert_id__read_post: {
         parameters: {
             query?: never;
@@ -3069,6 +3188,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetNewsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_asset_news_read_api_v1_assets__asset_id__news_read_all_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: {
+                sid?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsReadAllResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4172,6 +4326,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NetworkOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_news_read_api_v1_news__news_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-csrf-token"?: string | null;
+            };
+            path: {
+                news_id: string;
+            };
+            cookie?: {
+                sid?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewsReadResponse"];
                 };
             };
             /** @description Validation Error */

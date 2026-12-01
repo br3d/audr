@@ -3,6 +3,7 @@ import { fetchAssetNews } from '../api/client'
 import type { AssetNewsItem } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
+import { useNewsRead } from '../news/useNewsRead'
 
 const PAGE_SIZE = 5
 
@@ -40,14 +41,31 @@ function AssetNewsCard({ asset }: AssetNewsCardProps) {
 
   const items: AssetNewsItem[] = data?.pages.flatMap((p) => p.news) ?? []
   const total = data?.pages[0]?.total ?? null
+  const unread = data?.pages[0]?.unread_count ?? 0
+  const { markRead, markAllRead, markingAll } = useNewsRead()
 
   return (
     <div className="card mb-16" aria-label={`News for ${asset.symbol}`}>
       <div className="card-header">
         <div className="card-title">{asset.symbol}</div>
-        <span className="badge badge-neutral" aria-label={`${asset.percentage} percent of portfolio`}>
-          {asset.percentage}%
-        </span>
+        <div className="card-header-actions">
+          {unread > 0 && (
+            <>
+              <span className="badge badge-info">{unread} new</span>
+              <button
+                type="button"
+                className="link-button"
+                disabled={markingAll}
+                onClick={() => markAllRead(asset.asset_id)}
+              >
+                Mark all read
+              </button>
+            </>
+          )}
+          <span className="badge badge-neutral" aria-label={`${asset.percentage} percent of portfolio`}>
+            {asset.percentage}%
+          </span>
+        </div>
       </div>
 
       {isLoading && <p aria-busy="true">Loading news…</p>}
@@ -67,8 +85,16 @@ function AssetNewsCard({ asset }: AssetNewsCardProps) {
       {items.length > 0 && (
         <ul role="list" className="news-list">
           {items.map((n) => (
-            <li key={n.id} className="news-item">
-              <a href={n.url} target="_blank" rel="noopener noreferrer" className="news-item-title">
+            <li key={n.id} className={`news-item${n.read_at ? ' news-item--read' : ''}`}>
+              {!n.read_at && <span className="badge badge-info news-item-new">New</span>}
+              <a
+                href={n.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="news-item-title"
+                onClick={() => markRead(n)}
+                onAuxClick={() => markRead(n)}
+              >
                 {n.title}
               </a>
               <div className="news-item-meta text-secondary">
@@ -84,6 +110,13 @@ function AssetNewsCard({ asset }: AssetNewsCardProps) {
                 )}
               </div>
               {n.summary && <p className="news-item-summary text-secondary mt-4">{n.summary}</p>}
+              {!n.read_at && (
+                <div className="news-item-actions">
+                  <button type="button" className="link-button" onClick={() => markRead(n)}>
+                    Mark read
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

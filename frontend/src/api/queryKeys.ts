@@ -39,6 +39,9 @@ export const queryKeys = {
   alerts: () => ['alerts'] as const,
   // Prefixed by alerts() so the bell's mark-read invalidation refreshes it too.
   alertsUnread: () => ['alerts', 'unread'] as const,
+  // Prefix of assetNews() and assetNewsLatest(): one invalidation after a
+  // mark-read refreshes the News page and the dashboard panel together.
+  assetNewsAll: () => ['asset-news'] as const,
   assetNews: (assetId: string) => ['asset-news', assetId] as const,
   assetNewsLatest: (assetId: string) => ['asset-news', assetId, 'latest'] as const,
   allowancesUnlimited: () => ['allowances', 'unlimited-dashboard'] as const,

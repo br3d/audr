@@ -9,6 +9,9 @@ GET /api/v1/alerts
 POST /api/v1/alerts/{alert_id}/read
   Marks an alert read (idempotent — re-marking an already-read alert is a
   no-op, not an error).
+
+POST /api/v1/alerts/read-all
+  Marks every unread alert read ("Mark all read" in the bell, AUD-979).
 """
 
 from __future__ import annotations
@@ -76,6 +79,10 @@ class AlertsResponse(BaseModel):
 class AlertReadResponse(BaseModel):
     id: str
     read_at: str
+
+
+class AlertReadAllResponse(BaseModel):
+    marked: int
 
 
 @router.get("/alerts", response_model=AlertsResponse)
@@ -190,3 +197,25 @@ async def mark_alert_read(
     await db.commit()
 
     return AlertReadResponse(id=str(alert_uuid), read_at=row[0].isoformat())
+
+
+@router.post("/alerts/read-all", response_model=AlertReadAllResponse)
+async def mark_all_alerts_read(
+    _session: Annotated[Session, Depends(_require_csrf)],
+    db: AsyncSession = Depends(get_db),
+) -> AlertReadAllResponse:
+    """Mark every unread alert read; returns how many changed."""
+    marked = (
+        await db.execute(
+            sa.text(
+                """
+                WITH marked AS (
+                  UPDATE news_alert SET read_at = now() WHERE read_at IS NULL RETURNING 1
+                )
+                SELECT COUNT(*) FROM marked
+                """
+            )
+        )
+    ).scalar_one()
+    await db.commit()
+    return AlertReadAllResponse(marked=marked)

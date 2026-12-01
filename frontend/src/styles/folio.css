@@ -3084,3 +3084,35 @@ body {
   background: var(--danger);
   color: #fff;
 }
+
+/* AUD-979: read headlines stay on screen, dimmed; unread ones carry "New". */
+.news-item--read .news-item-title,
+.news-item--read .news-item-meta,
+.news-item--read .news-item-summary {
+  opacity: 0.6;
+}
+.news-item-new {
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.news-item-actions {
+  margin-top: 2px;
+  font-size: var(--text-xs);
+}
+.card-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.card-header-actions > .link-button {
+  font-size: var(--text-xs);
+}
+.alerts-bell-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.alerts-bell-header > .link-button {
+  font-size: var(--text-xs);
+  font-weight: 400;
+}

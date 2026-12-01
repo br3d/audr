@@ -186,6 +186,19 @@
         "title": "AlertItem",
         "type": "object"
       },
+      "AlertReadAllResponse": {
+        "properties": {
+          "marked": {
+            "title": "Marked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "marked"
+        ],
+        "title": "AlertReadAllResponse",
+        "type": "object"
+      },
       "AlertReadResponse": {
         "properties": {
           "id": {
@@ -753,6 +766,17 @@
             "title": "Published At",
             "type": "string"
           },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -856,6 +880,11 @@
           },
           "total": {
             "title": "Total",
+            "type": "integer"
+          },
+          "unread_count": {
+            "default": 0,
+            "title": "Unread Count",
             "type": "integer"
           }
         },
@@ -2517,6 +2546,42 @@
           "revision"
         ],
         "title": "NewsAnalysisSettingRead",
+        "type": "object"
+      },
+      "NewsReadAllResponse": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "marked": {
+            "title": "Marked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "marked"
+        ],
+        "title": "NewsReadAllResponse",
+        "type": "object"
+      },
+      "NewsReadResponse": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "read_at": {
+            "title": "Read At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "read_at"
+        ],
+        "title": "NewsReadResponse",
         "type": "object"
       },
       "OnchainEventResponse": {
@@ -4656,6 +4721,69 @@
         "summary": "List Alerts"
       }
     },
+    "/api/v1/alerts/read-all": {
+      "post": {
+        "description": "Mark every unread alert read; returns how many changed.",
+        "operationId": "mark_all_alerts_read_api_v1_alerts_read_all_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertReadAllResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark All Alerts Read"
+      }
+    },
     "/api/v1/alerts/{alert_id}/read": {
       "post": {
         "description": "Mark an alert as read. Idempotent: re-marking is a no-op, not an error.",
@@ -5278,6 +5406,78 @@
           }
         },
         "summary": "Get Asset News"
+      }
+    },
+    "/api/v1/assets/{asset_id}/news/read-all": {
+      "post": {
+        "description": "Mark every unread headline of *asset_id* read; returns how many changed.",
+        "operationId": "mark_asset_news_read_api_v1_assets__asset_id__news_read_all_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsReadAllResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Asset News Read"
       }
     },
     "/api/v1/assistant/chat": {
@@ -7454,6 +7654,78 @@
           }
         },
         "summary": "List Networks"
+      }
+    },
+    "/api/v1/news/{news_id}/read": {
+      "post": {
+        "description": "Mark one headline read. Idempotent: re-marking keeps the first read_at.",
+        "operationId": "mark_news_read_api_v1_news__news_id__read_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "news_id",
+            "required": true,
+            "schema": {
+              "title": "News Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-csrf-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsReadResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark News Read"
       }
     },
     "/api/v1/portfolio": {

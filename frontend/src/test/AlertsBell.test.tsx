@@ -10,12 +10,13 @@ vi.mock('../api/client', async () => {
   return {
     fetchAlerts: vi.fn(),
     markAlertRead: vi.fn(),
+    markAllAlertsRead: vi.fn(),
     ApiError: MockApiError,
   }
 })
 
 import AlertsBell from '../components/AlertsBell'
-import { fetchAlerts, markAlertRead } from '../api/client'
+import { fetchAlerts, markAlertRead, markAllAlertsRead } from '../api/client'
 import type { AlertItem, AlertsResponse } from '../api/client'
 
 const mockFetchAlerts = vi.mocked(fetchAlerts)
@@ -180,6 +181,35 @@ describe('AlertsBell', () => {
       })
       await flush()
       expect(mockMarkAlertRead).toHaveBeenCalledWith('a1')
+      await unmount(container, root)
+    })
+
+    it('"Mark all read" clears every unread alert in one call', async () => {
+      mockFetchAlerts.mockResolvedValue(makeResponse([makeAlert(), makeAlert({ id: 'a2' })]))
+      vi.mocked(markAllAlertsRead).mockResolvedValue({ marked: 2 })
+      const { container, root } = render(<AlertsBell />)
+      await flush()
+      await act(async () => {
+        ;(container.querySelector('.alerts-bell-button') as HTMLButtonElement).click()
+      })
+      const btn = Array.from(container.querySelectorAll('.alerts-bell-header button')).find(
+        (b) => b.textContent === 'Mark all read',
+      ) as HTMLButtonElement
+      expect(btn).toBeTruthy()
+      await act(async () => btn.click())
+      await flush()
+      expect(markAllAlertsRead).toHaveBeenCalledTimes(1)
+      await unmount(container, root)
+    })
+
+    it('hides "Mark all read" when nothing is unread', async () => {
+      mockFetchAlerts.mockResolvedValue(makeResponse([makeAlert({ read_at: '2026-01-01T01:00:00Z' })]))
+      const { container, root } = render(<AlertsBell />)
+      await flush()
+      await act(async () => {
+        ;(container.querySelector('.alerts-bell-button') as HTMLButtonElement).click()
+      })
+      expect(container.textContent).not.toContain('Mark all read')
       await unmount(container, root)
     })
   })

@@ -52,7 +52,14 @@ function setup() {
   vi.mocked(fetchPortfolio).mockResolvedValue({
     allocations: [alloc('eth', 'ETH'), alloc('usdc', 'USDC'), alloc('xyz', 'XYZ', { value_usd: null })],
   } as never)
-  vi.mocked(fetchAssetNews).mockResolvedValue({ asset_id: 'x', total: 0, limit: 5, offset: 0, news: [] })
+  vi.mocked(fetchAssetNews).mockResolvedValue({
+    asset_id: 'x',
+    total: 0,
+    unread_count: 0,
+    limit: 5,
+    offset: 0,
+    news: [],
+  })
 }
 
 describe('NewsPage', () => {

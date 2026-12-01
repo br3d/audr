@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { markAlertRead } from '../api/client'
+import { markAlertRead, markAllAlertsRead } from '../api/client'
 import type { AllocationItem } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import type { MainPage } from './Layout'
@@ -25,6 +25,11 @@ export default function InFocusPanel({ allocations, setPage }: Props) {
     mutationFn: (id: string) => markAlertRead(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
   })
+  const markAllRead = useMutation({
+    mutationFn: () => markAllAlertsRead(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
+  })
+  const alertCount = signals.filter((s) => s.kind === 'alert').length
 
   const shown = signals.slice(0, IN_FOCUS_MAX_ITEMS)
   const hidden = signals.length - shown.length
@@ -34,7 +39,21 @@ export default function InFocusPanel({ allocations, setPage }: Props) {
       <div className="card-header">
         <div className="card-title">In focus</div>
         {signals.length > 0 && (
-          <span className="pill risk">{signals.length === 1 ? '1 signal' : `${signals.length} signals`}</span>
+          <div className="card-header-actions">
+            {alertCount > 1 && (
+              <button
+                type="button"
+                className="link-button"
+                disabled={markAllRead.isPending}
+                onClick={() => markAllRead.mutate()}
+              >
+                Mark all read
+              </button>
+            )}
+            <span className="pill risk">
+              {signals.length === 1 ? '1 signal' : `${signals.length} signals`}
+            </span>
+          </div>
         )}
       </div>
 

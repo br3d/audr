@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconBell } from './Icons'
-import { fetchAlerts, markAlertRead } from '../api/client'
+import { fetchAlerts, markAlertRead, markAllAlertsRead } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
 
@@ -59,6 +59,10 @@ export default function AlertsBell() {
     mutationFn: (alertId: string) => markAlertRead(alertId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
   })
+  const markAllMutation = useMutation({
+    mutationFn: () => markAllAlertsRead(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.alerts() }),
+  })
 
   return (
     <div className="alerts-bell" ref={rootRef}>
@@ -79,7 +83,19 @@ export default function AlertsBell() {
       </button>
       {open && (
         <div className="user-menu-dropdown alerts-bell-dropdown" role="menu">
-          <div className="alerts-bell-header">Alerts</div>
+          <div className="alerts-bell-header">
+            <span>Alerts</span>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => markAllMutation.mutate()}
+                disabled={markAllMutation.isPending}
+              >
+                Mark all read
+              </button>
+            )}
+          </div>
           {error && (
             <p role="alert" className="alert alert-danger">
               {errorMessage(error, 'Failed to load alerts.')}

@@ -7,11 +7,11 @@ import type { AssetNewsItem } from '../api/client'
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
-  return { ...actual, fetchAssetNews: vi.fn() }
+  return { ...actual, fetchAssetNews: vi.fn(), markNewsRead: vi.fn() }
 })
 
 import MyAssetsNewsPanel, { relativeTime } from '../components/MyAssetsNewsPanel'
-import { fetchAssetNews } from '../api/client'
+import { fetchAssetNews, markNewsRead } from '../api/client'
 
 const mNews = vi.mocked(fetchAssetNews)
 const item = (id: string, at: string): AssetNewsItem => ({
@@ -87,6 +87,40 @@ describe('MyAssetsNewsPanel', () => {
     mNews.mockResolvedValue(resp([]))
     const { container } = await mount([{ asset_id: 'eth', symbol: 'ETH', percentage: '100' }])
     expect(container.textContent).toContain('No news cached yet for your assets.')
+  })
+})
+
+describe('MyAssetsNewsPanel read state (AUD-979)', () => {
+  it('labels unread headlines New, dims read ones, and marks read on open', async () => {
+    mNews.mockResolvedValue(
+      resp([
+        { ...item('e1', '2026-11-15T10:00:00Z'), read_at: null },
+        { ...item('e2', '2026-11-15T08:00:00Z'), read_at: '2026-11-15T09:00:00Z' },
+      ]),
+    )
+    vi.mocked(markNewsRead).mockResolvedValue({ id: 'e1', read_at: '2026-11-16T00:00:00Z' })
+    const { container } = await mount([{ asset_id: 'eth', symbol: 'ETH', percentage: '100' }])
+    const [unread, read] = Array.from(container.querySelectorAll('li.news-item'))
+    expect(unread.textContent).toContain('New')
+    expect(unread.classList.contains('news-item--read')).toBe(false)
+    expect(read.textContent).not.toContain('New')
+    expect(read.classList.contains('news-item--read')).toBe(true)
+    expect(read.textContent).not.toContain('Mark read')
+
+    container.addEventListener('click', (e) => e.preventDefault())
+    await act(async () => (read.querySelector('a') as HTMLAnchorElement).click())
+    expect(markNewsRead).not.toHaveBeenCalled()
+    await act(async () => (unread.querySelector('a') as HTMLAnchorElement).click())
+    expect(markNewsRead).toHaveBeenCalledWith('e1')
+  })
+
+  it('"Mark read" marks one headline without opening it', async () => {
+    mNews.mockResolvedValue(resp([{ ...item('e1', '2026-11-15T10:00:00Z'), read_at: null }]))
+    vi.mocked(markNewsRead).mockResolvedValue({ id: 'e1', read_at: '2026-11-16T00:00:00Z' })
+    const { container } = await mount([{ asset_id: 'eth', symbol: 'ETH', percentage: '100' }])
+    const btn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Mark read')!
+    await act(async () => btn.click())
+    expect(markNewsRead).toHaveBeenCalledWith('e1')
   })
 })
 
