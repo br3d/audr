@@ -11,6 +11,7 @@ from httpx import Response
 
 from audr.providers.llm import (
     AnthropicClient,
+    LlmPromptDropped,
     LlmReasoningOnly,
     LlmResponseError,
     LlmTimeout,
@@ -170,3 +171,44 @@ async def test_openai_chat_other_errors_are_not_retried() -> None:
             assert route.call_count == 1
         finally:
             await client.close()
+
+
+# AUD-983: Gonka hosts sometimes drop the context and report ~117 prompt tokens.
+_BIG_SYSTEM = "SYS " + "portfolio context line with numbers 123.45\n" * 120  # ~5 KB
+
+
+def _usage(prompt_tokens: int, text: str = "ok") -> Response:
+    usage = {"prompt_tokens": prompt_tokens, "completion_tokens": 3}
+    return Response(200, json={**_oai(content=text), "usage": usage})
+
+
+async def _big_chat(responses: list[Response]):
+    client = OpenAICompatibleClient(base_url="https://llm.example.test/v1", model="m", api_key="k")
+    with respx.mock() as mock:
+        route = mock.post(_OAI).mock(side_effect=responses)
+        try:
+            return await client.chat(system=_BIG_SYSTEM, messages=_TURNS, max_tokens=5), route
+        finally:
+            await client.close()
+
+
+async def test_openai_chat_retries_when_provider_drops_the_prompt() -> None:
+    result, route = await _big_chat([_usage(117, "no context was provided"), _usage(1700, "real")])
+    assert route.call_count == 2
+    assert (result.text, result.input_tokens) == ("real", 1700)
+
+
+async def test_openai_chat_fails_loudly_when_prompt_is_dropped_every_time() -> None:
+    with pytest.raises(LlmPromptDropped, match="dropped the portfolio context"):
+        await _big_chat([_usage(117)] * 3)
+
+
+@pytest.mark.parametrize("prompt_tokens", [0, 1000])
+async def test_openai_chat_honest_or_missing_usage_is_not_retried(prompt_tokens: int) -> None:
+    _, route = await _big_chat([_usage(prompt_tokens)])
+    assert route.call_count == 1
+
+
+async def test_openai_chat_short_prompt_is_not_checked() -> None:
+    _, route = await _oai_chat({**_oai(content="ok"), "usage": {"prompt_tokens": 1}})
+    assert route.call_count == 1

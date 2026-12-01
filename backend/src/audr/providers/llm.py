@@ -104,6 +104,10 @@ class LlmBadRequest(LlmResponseError):
     """HTTP 400/422: the server rejected the request body (e.g. an unknown field)."""
 
 
+class LlmPromptDropped(LlmResponseError):
+    """The server reported far fewer prompt tokens than were sent, on every retry (AUD-983)."""
+
+
 @dataclass(frozen=True)
 class ChatResult:
     """A free-form completion (AUD-955). Missing usage is reported as 0, not failed."""
@@ -119,6 +123,25 @@ _THINK_OPEN_RE = re.compile(r"<think>.*\Z", re.DOTALL | re.IGNORECASE)
 
 # Chat-template switches that turn reasoning off on vLLM/SGLang-served models (AUD-966).
 _THINKING_OFF = {"thinking": False, "enable_thinking": False}
+
+# AUD-983: a reply is distrusted when the server reports fewer prompt tokens than
+# 1 per this many characters sent. Real tokenisers give 1 token per ~2-5 chars
+# (numbers and markdown are dense), so 12 never trips on an honest count; the
+# dropped-prompt case is ~1 token per 50 chars. Short prompts are not checked.
+_DROPPED_PROMPT_CHARS_PER_TOKEN = 12
+_DROPPED_PROMPT_MIN_CHARS = 1200
+_DROPPED_PROMPT_RETRIES = 2
+
+
+def _prompt_was_dropped(sent_chars: int, reported_prompt_tokens: int) -> bool:
+    """True when usage proves the server saw only a fraction of the prompt.
+
+    A missing/zero usage count proves nothing (local servers omit it).
+    """
+    if sent_chars < _DROPPED_PROMPT_MIN_CHARS or reported_prompt_tokens <= 0:
+        return False
+    return reported_prompt_tokens * _DROPPED_PROMPT_CHARS_PER_TOKEN < sent_chars
+
 
 REASONING_ONLY_MESSAGE = (
     "the model returned only reasoning — choose a non-reasoning model or raise the limit"
@@ -581,14 +604,28 @@ class OpenAICompatibleClient(_HttpLlmClient):
             "max_tokens": max_tokens,
             "messages": [{"role": "system", "content": system}, *messages],
         }
-        if self._send_thinking_off:
-            try:
-                payload = await self._post({**body, "chat_template_kwargs": _THINKING_OFF})
-            except LlmBadRequest:
-                self._send_thinking_off = False
-                payload = await self._post(body)
+        # AUD-983: some Gonka hosts silently drop most of the prompt — they
+        # report ~117 prompt tokens for a ~1700-token request and the model
+        # answers "no context was provided". Detect that from usage and retry;
+        # if it keeps happening, fail loudly instead of storing a wrong answer.
+        sent_chars = sum(len(m.get("content") or "") for m in body["messages"])
+        for attempt in range(_DROPPED_PROMPT_RETRIES + 1):
+            payload = await self._complete(body)
+            reported, _ = _usage_ints(payload.get("usage"), "prompt_tokens", "completion_tokens")
+            if not _prompt_was_dropped(sent_chars, reported):
+                break
+            logger.warning(
+                "llm provider dropped the prompt: %d chars sent, %d prompt tokens reported "
+                "(attempt %d)",
+                sent_chars,
+                reported,
+                attempt + 1,
+            )
         else:
-            payload = await self._post(body)
+            raise LlmPromptDropped(
+                "The provider received only part of the request (it dropped the portfolio "
+                "context) several times in a row. Try again, or pick another model/host."
+            )
         try:
             message = payload["choices"][0]["message"]
             content = message.get("content")
@@ -604,6 +641,15 @@ class OpenAICompatibleClient(_HttpLlmClient):
             raise LlmResponseError("the model returned an empty answer")
         in_tok, out_tok = _usage_ints(payload.get("usage"), "prompt_tokens", "completion_tokens")
         return ChatResult(text=text, input_tokens=in_tok, output_tokens=out_tok, model=self._model)
+
+    async def _complete(self, body: dict[str, Any]) -> dict[str, Any]:
+        """One `/chat/completions` POST, with the AUD-966 thinking-off fallback."""
+        if self._send_thinking_off:
+            try:
+                return await self._post({**body, "chat_template_kwargs": _THINKING_OFF})
+            except LlmBadRequest:
+                self._send_thinking_off = False
+        return await self._post(body)
 
     async def check_connectivity(self) -> None:
         """One-token chat completion: proves this endpoint serves this model."""
