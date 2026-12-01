@@ -79,8 +79,14 @@ const OK = {
 function summary(id: string, title: string, mode: 'portfolio' | 'news' | 'chat', date: string) {
   return { id, title, mode, created_at: date, updated_at: date, message_count: 2 }
 }
-const S1 = summary(C1, 'Portfolio analysis', 'portfolio', '2026-11-17T09:00:00Z')
-const S2 = summary(C2, 'Why is ETH down?', 'chat', '2026-11-16T09:00:00Z')
+function daysAgo(n: number, hour = 10, minute = 24): string {
+  const d = new Date()
+  d.setDate(d.getDate() - n)
+  d.setHours(hour, minute, 0, 0)
+  return d.toISOString()
+}
+const S1 = summary(C1, 'Portfolio analysis', 'portfolio', daysAgo(0, 0, 1))
+const S2 = summary(C2, 'Why is ETH down?', 'chat', daysAgo(1))
 
 function stored(over: Partial<client.AssistantStoredMessage>): client.AssistantStoredMessage {
   return {
@@ -177,14 +183,70 @@ describe('AssistantPanel', () => {
     })
   }
 
-  it('renders the conversation list with title, date and mode badge', async () => {
+  const openMenu = async (i: number) => click(qa('assistant-menu')[i])
+
+  it('renders the conversation list grouped Today / Yesterday / Earlier with time or date', async () => {
+    const S3 = summary('00000000-0000-0000-0000-000000000009', 'Old thread', 'chat', '2025-01-23T12:00:00')
+    list.mockResolvedValue({ items: [S1, S2, S3], total: 3, limit: 100, offset: 0 })
     await mount()
+    expect(qa('assistant-group-title').map((h) => h.textContent)).toEqual(['Today', 'Yesterday', 'Earlier'])
     const rows = qa('assistant-conversation')
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(3)
     expect(rows[0].textContent).toContain('Portfolio analysis')
-    expect(rows[0].textContent).toContain('2026-11-17')
-    expect(rows[0].querySelector('[data-testid="assistant-mode-badge"]')!.textContent).toBe('portfolio')
-    expect(rows[1].querySelector('[data-testid="assistant-mode-badge"]')!.textContent).toBe('chat')
+    expect(rows[1].querySelector('[data-testid="assistant-conversation-when"]')!.textContent).toBe('10:24 AM')
+    expect(rows[2].querySelector('[data-testid="assistant-conversation-when"]')!.textContent).toBe('Jan 23')
+  })
+
+  it('omits empty groups', async () => {
+    await mount()
+    expect(qa('assistant-group-title').map((h) => h.textContent)).toEqual(['Today', 'Yesterday'])
+  })
+
+  it('the … menu opens with Rename and Delete, and Escape closes it', async () => {
+    await mount()
+    expect(q('assistant-menu-popover')).toBeNull()
+    const btn = qa('assistant-menu')[0]
+    expect(btn.getAttribute('aria-haspopup')).toBe('menu')
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    await openMenu(0)
+    expect(btn.getAttribute('aria-expanded')).toBe('true')
+    const items = Array.from(container.querySelectorAll('[role="menu"] [role="menuitem"]'))
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Rename', 'Delete'])
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(q('assistant-menu-popover')).toBeNull()
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('an outside press closes the … menu', async () => {
+    await mount()
+    await openMenu(0)
+    await act(async () => {
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(q('assistant-menu-popover')).toBeNull()
+  })
+
+  it('the search toggle filters the conversation list by title', async () => {
+    await mount()
+    expect(q('assistant-search')).toBeNull()
+    await click(q('assistant-search-toggle'))
+    const input = q('assistant-search') as HTMLInputElement
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    await act(async () => {
+      setter?.call(input, 'eth')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const rows = qa('assistant-conversation')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].textContent).toContain('Why is ETH down?')
+    await act(async () => {
+      setter?.call(input, 'zzz')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(qa('assistant-conversation')).toHaveLength(0)
+    expect(q('assistant-search-empty')).toBeTruthy()
   })
 
   it('selecting a conversation loads its transcript with the caption and puts the id in the hash', async () => {
@@ -253,23 +315,34 @@ describe('AssistantPanel', () => {
     expect(window.location.hash).toBe(`#/assistant/${C2}`)
   })
 
-  it('quick actions start a new conversation (no conversation_id), even with one open', async () => {
-    window.history.replaceState(null, '', `#/assistant/${C2}`)
+  it('quick actions start a new conversation (no conversation_id)', async () => {
     chat.mockResolvedValue(OK)
     await mount()
     await click(q('assistant-preset-daily_brief'))
     expect(chat).toHaveBeenCalledWith({ preset: 'daily_brief', messages: [] })
     chat.mockResolvedValue({ ...OK, mode: 'news' })
+    await click(q('assistant-new-chat'))
     await click(q('assistant-preset-news_impact'))
     expect(chat).toHaveBeenLastCalledWith({ preset: 'news_impact', messages: [] })
   })
 
-  it('renders one chip per preset from the API, with the description as tooltip', async () => {
+  it('renders one card per preset from the API: icon, title, subtitle; none inside an open conversation', async () => {
     await mount()
-    const chips = container.querySelectorAll('[data-testid^="assistant-preset-"]')
-    expect(chips).toHaveLength(3)
-    expect(q('assistant-preset-news_impact')!.textContent).toBe('News impact')
-    expect(q('assistant-preset-news_impact')!.getAttribute('title')).toBe('What news matters')
+    const cards = container.querySelectorAll('[data-testid^="assistant-preset-"]')
+    expect(cards).toHaveLength(3)
+    const card = q('assistant-preset-news_impact')!
+    expect(card.querySelector('.assistant-card-title')!.textContent).toBe('News impact')
+    expect(card.querySelector('.assistant-card-desc')!.textContent).toBe('What news matters')
+    expect(card.querySelector('svg')).toBeTruthy()
+    expect(q('assistant-hero-art')).toBeTruthy()
+    expect(container.textContent).toContain('What would you like to explore?')
+    window.history.replaceState(null, '', `#/assistant/${C1}`)
+    await act(async () => {
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await flush()
+    expect(q('assistant-preset-news_impact')).toBeNull()
+    expect(q('assistant-hero-art')).toBeNull()
   })
 
   it('asset presets wait for a picked asset, then send preset + asset_ref', async () => {
@@ -291,13 +364,14 @@ describe('AssistantPanel', () => {
     expect(rename).toHaveBeenCalledWith(C1, 'Asset deep dive — USDC')
   })
 
-  it('New chat clears the selection', async () => {
+  it('New session clears the selection and returns to the empty state', async () => {
     window.history.replaceState(null, '', `#/assistant/${C1}`)
     await mount()
     expect(q('assistant-message')).toBeTruthy()
     await click(q('assistant-new-chat'))
     expect(window.location.hash).toBe('#/assistant')
     expect(q('assistant-message')).toBeNull()
+    expect(q('assistant-home')).toBeTruthy()
   })
 
   it('shows a live "Analysing… N s" indicator and disables sending while in flight', async () => {
@@ -310,14 +384,15 @@ describe('AssistantPanel', () => {
       vi.advanceTimersByTime(3000)
     })
     expect(q('assistant-pending')!.textContent).toContain('Analysing… 3 s')
-    expect((q('assistant-preset-daily_brief') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('assistant-preset-daily_brief')).toBeNull()
     expect((q('assistant-input') as HTMLInputElement).disabled).toBe(true)
   })
 
   it('renames a conversation', async () => {
     rename.mockResolvedValue({ ...S1, title: 'Renamed' })
     await mount()
-    await click(qa('assistant-rename')[0])
+    await openMenu(0)
+    await click(q('assistant-rename'))
     await type('') // no-op on the main input; keep focus semantics simple
     const input = q('assistant-rename-input') as HTMLInputElement
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
@@ -335,7 +410,8 @@ describe('AssistantPanel', () => {
     window.history.replaceState(null, '', `#/assistant/${C1}`)
     del.mockResolvedValue(undefined)
     await mount()
-    await click(qa('assistant-delete')[0])
+    await openMenu(0)
+    await click(q('assistant-delete'))
     expect(del).toHaveBeenCalledWith(C1)
     expect(window.location.hash).toBe('#/assistant')
   })
