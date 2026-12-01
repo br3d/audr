@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { markAlertRead, markAllAlertsRead } from '../api/client'
 import type { AllocationItem } from '../api/client'
@@ -31,8 +32,11 @@ export default function InFocusPanel({ allocations, setPage }: Props) {
   })
   const alertCount = signals.filter((s) => s.kind === 'alert').length
 
-  const shown = signals.slice(0, IN_FOCUS_MAX_ITEMS)
-  const hidden = signals.length - shown.length
+  // AUD-985: "+N more" expands in place. It used to jump to Events, but the
+  // overflow is mostly news alerts and market moves, which no page lists.
+  const [expanded, setExpanded] = useState(false)
+  const overflow = Math.max(0, signals.length - IN_FOCUS_MAX_ITEMS)
+  const shown = expanded ? signals : signals.slice(0, IN_FOCUS_MAX_ITEMS)
 
   return (
     <section id="in-focus" aria-label="In focus" className="card infocus mb-20">
@@ -75,9 +79,14 @@ export default function InFocusPanel({ allocations, setPage }: Props) {
         </ul>
       )}
 
-      {hidden > 0 && (
-        <button type="button" className="link-button infocus-more" onClick={() => setPage('events')}>
-          +{hidden} more
+      {overflow > 0 && (
+        <button
+          type="button"
+          className="link-button infocus-more"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          {expanded ? 'Show less' : `+${overflow} more`}
         </button>
       )}
 
