@@ -6,11 +6,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
-  return { ...actual, fetchPortfolio: vi.fn(), fetchAssetNews: vi.fn() }
+  return {
+    ...actual,
+    fetchPortfolio: vi.fn(),
+    fetchAssetNews: vi.fn(),
+    fetchAlerts: vi.fn(),
+    fetchAllowances: vi.fn(),
+    fetchAssets: vi.fn(),
+  }
 })
 
 import NewsPage from '../pages/NewsPage'
-import { fetchPortfolio, fetchAssetNews } from '../api/client'
+import { fetchPortfolio, fetchAssetNews, fetchAlerts, fetchAllowances, fetchAssets } from '../api/client'
 
 const alloc = (id: string, symbol: string, extra = {}) => ({
   asset_id: id,
@@ -33,7 +40,13 @@ async function mount() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const root = createRoot(container)
   await act(async () => {
-    root.render(React.createElement(QueryClientProvider, { client: qc }, React.createElement(NewsPage)))
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: qc },
+        React.createElement(NewsPage, { setPage: vi.fn() }),
+      ),
+    )
     await new Promise((r) => setTimeout(r, 0))
   })
   await act(async () => {
@@ -49,6 +62,9 @@ afterEach(() => {
 })
 
 function setup() {
+  vi.mocked(fetchAlerts).mockResolvedValue({ alerts: [], unread_count: 0 } as never)
+  vi.mocked(fetchAllowances).mockResolvedValue({ allowances: [], total: 0 } as never)
+  vi.mocked(fetchAssets).mockResolvedValue({ items: [] } as never)
   vi.mocked(fetchPortfolio).mockResolvedValue({
     allocations: [alloc('eth', 'ETH'), alloc('usdc', 'USDC'), alloc('xyz', 'XYZ', { value_usd: null })],
   } as never)
@@ -63,6 +79,14 @@ function setup() {
 }
 
 describe('NewsPage', () => {
+  it('shows the In focus block above the feed (AUD-985)', async () => {
+    setup()
+    const c = await mount()
+    const panel = c.querySelector('#in-focus')
+    expect(panel?.textContent).toContain('In focus')
+    expect(panel?.textContent).toContain('Nothing needs your attention right now.')
+  })
+
   it('has heading, subheading, and one chip per held priced symbol plus All', async () => {
     setup()
     window.history.replaceState(null, '', '#/news')

@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { markAlertRead, markAllAlertsRead } from '../api/client'
 import type { AllocationItem } from '../api/client'
@@ -11,6 +10,8 @@ import { useInFocusSignals } from '../portfolio/useInFocusSignals'
 interface Props {
   allocations: AllocationItem[]
   setPage: (page: MainPage) => void
+  /** News page (AUD-985): list every signal, no "+N more". */
+  showAll?: boolean
 }
 
 /**
@@ -18,7 +19,7 @@ interface Props {
  * moves, unlimited token allowances. No LLM, no placeholder items. Each
  * source degrades on its own: a failed query drops only its own signals.
  */
-export default function InFocusPanel({ allocations, setPage }: Props) {
+export default function InFocusPanel({ allocations, setPage, showAll = false }: Props) {
   const queryClient = useQueryClient()
   const { signals, failed } = useInFocusSignals(allocations)
 
@@ -32,11 +33,10 @@ export default function InFocusPanel({ allocations, setPage }: Props) {
   })
   const alertCount = signals.filter((s) => s.kind === 'alert').length
 
-  // AUD-985: "+N more" expands in place. It used to jump to Events, but the
-  // overflow is mostly news alerts and market moves, which no page lists.
-  const [expanded, setExpanded] = useState(false)
-  const overflow = Math.max(0, signals.length - IN_FOCUS_MAX_ITEMS)
-  const shown = expanded ? signals : signals.slice(0, IN_FOCUS_MAX_ITEMS)
+  // AUD-985: the dashboard shows the top few; "+N more" opens the full list
+  // at the top of News (it used to go to Events, which lists none of these).
+  const shown = showAll ? signals : signals.slice(0, IN_FOCUS_MAX_ITEMS)
+  const hidden = signals.length - shown.length
 
   return (
     <section id="in-focus" aria-label="In focus" className="card infocus mb-20">
@@ -79,14 +79,9 @@ export default function InFocusPanel({ allocations, setPage }: Props) {
         </ul>
       )}
 
-      {overflow > 0 && (
-        <button
-          type="button"
-          className="link-button infocus-more"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-        >
-          {expanded ? 'Show less' : `+${overflow} more`}
+      {hidden > 0 && (
+        <button type="button" className="link-button infocus-more" onClick={() => setPage('news')}>
+          +{hidden} more
         </button>
       )}
 

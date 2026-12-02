@@ -74,7 +74,7 @@ const move = (o: Partial<AllocationItem> = {}): AllocationItem => ({
   ...o,
 })
 
-async function mount(allocs: AllocationItem[], setPage = vi.fn()) {
+async function mount(allocs: AllocationItem[], setPage = vi.fn(), showAll = false) {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -84,7 +84,7 @@ async function mount(allocs: AllocationItem[], setPage = vi.fn()) {
       React.createElement(
         QueryClientProvider,
         { client: qc },
-        React.createElement(InFocusPanel, { allocations: allocs, setPage }),
+        React.createElement(InFocusPanel, { allocations: allocs, setPage, showAll }),
       ),
     )
     await new Promise((r) => setTimeout(r, 0))
@@ -110,7 +110,7 @@ describe('InFocusPanel', () => {
     expect(container.textContent).not.toMatch(/\bAI\b/)
   })
 
-  it('orders signals, caps at 3 (AUD-980), shows count and +N more expanding in place (AUD-985)', async () => {
+  it('orders signals, caps at 3 (AUD-980), shows count and +N more linking to News (AUD-985)', async () => {
     mAlerts.mockResolvedValue(
       alertsResp([alert({ id: 'w', severity: 'warning', article_title: 'Warn title' }), alert({ id: 'c' })]),
     )
@@ -128,15 +128,21 @@ describe('InFocusPanel', () => {
     expect(container.textContent).not.toContain('Unlimited allowance')
     const more = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '+2 more')!
     act(() => more.click())
-    expect(setPage).not.toHaveBeenCalled()
-    expect(container.querySelectorAll('li.infocus-item')).toHaveLength(5)
-    expect(container.textContent).toContain('Unlimited allowance')
-    const less = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Show less')!
-    expect(less.getAttribute('aria-expanded')).toBe('true')
-    act(() => less.click())
-    expect(container.querySelectorAll('li.infocus-item')).toHaveLength(3)
+    expect(setPage).toHaveBeenCalledWith('news')
     const link = container.querySelector('a[href="https://example.com/x"]')!
     expect(link.getAttribute('target')).toBe('_blank')
+  })
+
+  it('showAll (News page) lists every signal with no +N more (AUD-985)', async () => {
+    mAlerts.mockResolvedValue(
+      alertsResp([alert({ id: 'w', severity: 'warning', article_title: 'Warn title' }), alert({ id: 'c' })]),
+    )
+    mAllow.mockResolvedValue(allowResp(2))
+    mAssets.mockResolvedValue({ items: [] } as never)
+    const { container } = await mount([move()], vi.fn(), true)
+    expect(container.querySelectorAll('li.infocus-item')).toHaveLength(5)
+    expect(container.textContent).toContain('Unlimited allowance')
+    expect(container.querySelector('.infocus-more')).toBeNull()
   })
 
   it('a failing source removes only its own signals', async () => {

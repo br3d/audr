@@ -100,7 +100,7 @@ export default function App() {
       {page === 'wallets' && <WalletsPage />}
       {page === 'assets' && <AssetsPage />}
       {page === 'events' && <EventsPage />}
-      {page === 'news' && <NewsPage />}
+      {page === 'news' && <NewsPage setPage={setPage} />}
       {page === 'connections' && <ConnectionsPage />}
       {page === 'schedules' && <SchedulesPage />}
       {page === 'status' && <StatusPage />}

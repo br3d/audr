@@ -3,11 +3,13 @@ import { fetchPortfolio } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
 import NewsFeed from '../components/NewsFeed'
+import InFocusPanel from '../components/InFocusPanel'
+import type { MainPage } from '../components/Layout'
 import { stringField, useHashQueryState } from '../routing'
 
 const NEWS_QUERY = { asset: stringField('') }
 
-export default function NewsPage() {
+export default function NewsPage({ setPage }: { setPage: (page: MainPage) => void }) {
   const [{ asset }, updateQuery] = useHashQueryState('news', NEWS_QUERY)
   const { data, error, isLoading } = useQuery({
     queryKey: queryKeys.portfolio(),
@@ -39,6 +41,8 @@ export default function NewsPage() {
 
       {data && (
         <>
+          {/* AUD-985: the full In focus list; the dashboard's "+N more" lands here. */}
+          <InFocusPanel allocations={data.allocations} setPage={setPage} showAll />
           {held.length > 0 && (
             <div
               className="range-switcher range-switcher--wrap mb-16"
