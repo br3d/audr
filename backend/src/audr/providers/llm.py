@@ -356,6 +356,11 @@ class _HttpLlmClient:
                     await asyncio.sleep(self._retry_backoff_s * (attempt + 1))
                     continue
                 raise LlmRateLimited("rate limited on every retry")
+            # AUD-983: gateway errors from proxied providers (Gonka returns 502
+            # now and then) are transient — retry them like a timeout.
+            if response.status_code in (502, 503, 504) and attempt < self._retries:
+                await asyncio.sleep(self._retry_backoff_s * (attempt + 1))
+                continue
             if response.status_code in (401, 403):
                 raise NoApiKey(
                     f"{self._label} rejected the configured key: HTTP {response.status_code}"

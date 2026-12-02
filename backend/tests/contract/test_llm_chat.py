@@ -230,3 +230,34 @@ async def test_openai_chat_honest_or_missing_usage_is_not_retried(prompt_tokens:
 async def test_openai_chat_short_prompt_is_not_checked() -> None:
     _, route = await _oai_chat({**_oai(content="ok"), "usage": {"prompt_tokens": 1}})
     assert route.call_count == 1
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+async def test_openai_chat_retries_gateway_errors(status: int) -> None:
+    client = OpenAICompatibleClient(
+        base_url="https://llm.example.test/v1", model="m", api_key="k", retry_backoff_s=0
+    )
+    with respx.mock() as mock:
+        route = mock.post(_OAI).mock(
+            side_effect=[Response(status), Response(200, json=_oai(content="ok"))]
+        )
+        try:
+            result = await client.chat(system="SYS", messages=_TURNS, max_tokens=5)
+            assert result.text == "ok"
+            assert route.call_count == 2
+        finally:
+            await client.close()
+
+
+async def test_openai_chat_gateway_error_on_every_retry_is_an_error() -> None:
+    client = OpenAICompatibleClient(
+        base_url="https://llm.example.test/v1", model="m", api_key="k", retries=1, retry_backoff_s=0
+    )
+    with respx.mock() as mock:
+        route = mock.post(_OAI).mock(return_value=Response(502))
+        try:
+            with pytest.raises(LlmResponseError, match="HTTP 502"):
+                await client.chat(system="SYS", messages=_TURNS, max_tokens=5)
+            assert route.call_count == 2
+        finally:
+            await client.close()
