@@ -130,7 +130,10 @@ _THINKING_OFF = {"thinking": False, "enable_thinking": False}
 # dropped-prompt case is ~1 token per 50 chars. Short prompts are not checked.
 _DROPPED_PROMPT_CHARS_PER_TOKEN = 12
 _DROPPED_PROMPT_MIN_CHARS = 1200
-_DROPPED_PROMPT_RETRIES = 2
+# Attempts per round: one normal call, then rounds of parallel (hedged) calls.
+# Drops are random per call (0-35% depending on the hour on Gonka, AUD-983):
+# 1+2+2 attempts at 35% fail ~0.5% of the time, without adding latency per round.
+_DROPPED_PROMPT_ROUNDS = (1, 2, 2)
 
 
 def _prompt_was_dropped(sent_chars: int, reported_prompt_tokens: int) -> bool:
@@ -609,23 +612,7 @@ class OpenAICompatibleClient(_HttpLlmClient):
         # answers "no context was provided". Detect that from usage and retry;
         # if it keeps happening, fail loudly instead of storing a wrong answer.
         sent_chars = sum(len(m.get("content") or "") for m in body["messages"])
-        for attempt in range(_DROPPED_PROMPT_RETRIES + 1):
-            payload = await self._complete(body)
-            reported, _ = _usage_ints(payload.get("usage"), "prompt_tokens", "completion_tokens")
-            if not _prompt_was_dropped(sent_chars, reported):
-                break
-            logger.warning(
-                "llm provider dropped the prompt: %d chars sent, %d prompt tokens reported "
-                "(attempt %d)",
-                sent_chars,
-                reported,
-                attempt + 1,
-            )
-        else:
-            raise LlmPromptDropped(
-                "The provider received only part of the request (it dropped the portfolio "
-                "context) several times in a row. Try again, or pick another model/host."
-            )
+        payload = await self._complete_unless_dropped(body, sent_chars)
         try:
             message = payload["choices"][0]["message"]
             content = message.get("content")
@@ -641,6 +628,50 @@ class OpenAICompatibleClient(_HttpLlmClient):
             raise LlmResponseError("the model returned an empty answer")
         in_tok, out_tok = _usage_ints(payload.get("usage"), "prompt_tokens", "completion_tokens")
         return ChatResult(text=text, input_tokens=in_tok, output_tokens=out_tok, model=self._model)
+
+    async def _complete_unless_dropped(
+        self, body: dict[str, Any], sent_chars: int
+    ) -> dict[str, Any]:
+        """First reply whose usage shows the whole prompt arrived (AUD-983).
+
+        Retry rounds run their attempts in parallel and take the first good
+        reply, cancelling the rest. A round whose every attempt raised re-raises
+        the first error; dropped-only rounds move on to the next round.
+        """
+        attempt = 0
+        for size in _DROPPED_PROMPT_ROUNDS:
+            tasks = [asyncio.ensure_future(self._complete(body)) for _ in range(size)]
+            errors: list[BaseException] = []
+            try:
+                for next_done in asyncio.as_completed(tasks):
+                    attempt += 1
+                    try:
+                        payload = await next_done
+                    except LlmUnavailable as exc:
+                        errors.append(exc)
+                        continue
+                    reported, _ = _usage_ints(
+                        payload.get("usage"), "prompt_tokens", "completion_tokens"
+                    )
+                    if not _prompt_was_dropped(sent_chars, reported):
+                        return payload
+                    logger.warning(
+                        "llm provider dropped the prompt: %d chars sent, %d prompt tokens "
+                        "reported (attempt %d)",
+                        sent_chars,
+                        reported,
+                        attempt,
+                    )
+            finally:
+                for t in tasks:
+                    t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            if len(errors) == size:
+                raise errors[0]
+        raise LlmPromptDropped(
+            "The provider received only part of the request (it dropped the portfolio "
+            f"context) on all {attempt} attempts. Try again, or pick another model/host."
+        )
 
     async def _complete(self, body: dict[str, Any]) -> dict[str, Any]:
         """One `/chat/completions` POST, with the AUD-966 thinking-off fallback."""

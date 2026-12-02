@@ -199,8 +199,26 @@ async def test_openai_chat_retries_when_provider_drops_the_prompt() -> None:
 
 
 async def test_openai_chat_fails_loudly_when_prompt_is_dropped_every_time() -> None:
-    with pytest.raises(LlmPromptDropped, match="dropped the portfolio context"):
-        await _big_chat([_usage(117)] * 3)
+    with pytest.raises(LlmPromptDropped, match="on all 5 attempts"):
+        await _big_chat([_usage(117)] * 5)
+
+
+async def test_openai_chat_hedged_round_takes_the_good_reply() -> None:
+    """Round 2 sends two attempts in parallel; one good reply is enough."""
+    result, route = await _big_chat([_usage(117), _usage(117), _usage(1700, "real")])
+    assert route.call_count == 3
+    assert (result.text, result.input_tokens) == ("real", 1700)
+
+
+async def test_openai_chat_third_round_recovers_after_four_drops() -> None:
+    result, route = await _big_chat([_usage(117)] * 4 + [_usage(1700, "real")])
+    assert route.call_count == 5
+    assert result.text == "real"
+
+
+async def test_openai_chat_round_of_errors_reraises() -> None:
+    with pytest.raises(LlmResponseError):
+        await _big_chat([_usage(117), Response(500), Response(500)])
 
 
 @pytest.mark.parametrize("prompt_tokens", [0, 1000])
