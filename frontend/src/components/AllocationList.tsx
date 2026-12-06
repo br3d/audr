@@ -18,6 +18,8 @@ interface Props {
    * rendering straight from this is what makes a click redraw instantly.
    */
   items: AllocationItem[]
+  /** "prices 23 min ago" — shown under the 24h change (AUD-997). */
+  quoteAge?: string | null
   /**
    * Persist a toggle. The caller has already applied it locally, so this
    * only has to reach the server; rejecting (throwing) rolls the row back.
@@ -92,7 +94,7 @@ function readBadge(status: ReadStatus) {
 }
 
 /** `null` means no current price, or no 24h-ago reference observation in tolerance — a dash, not 0.00% (AUD-527). */
-function Change24h({ pct }: { pct: string | null }) {
+function Change24h({ pct, age }: { pct: string | null; age?: string | null }) {
   if (pct === null) {
     return <span className="allocation-change text-muted">—</span>
   }
@@ -101,6 +103,7 @@ function Change24h({ pct }: { pct: string | null }) {
     <span className={`allocation-change ${isUp ? 'text-success' : 'text-danger'}`}>
       {isUp ? '+' : ''}
       {pct}%
+      {age && <span className="text-muted allocation-quote-age" title={age}> · {age.replace('prices ', '')}</span>}
     </span>
   )
 }
@@ -110,7 +113,9 @@ function AllocationRow({
   excluding,
   error,
   onExclude,
+  quoteAge,
 }: {
+  quoteAge?: string | null
   item: AllocationItem
   excluding: boolean
   error: string | null
@@ -140,7 +145,7 @@ function AllocationRow({
         <div className="allocation-price-value">
           {isUnpriced ? <span className="text-muted">unpriced</span> : <MoneyValue value={item.price_usd} />}
         </div>
-        <Change24h pct={item.price_change_24h_pct} />
+        <Change24h pct={item.price_change_24h_pct} age={quoteAge} />
       </td>
       <td className="td-mono allocation-balance-cell">
         <div className="allocation-value">
@@ -253,7 +258,9 @@ function MobileAllocationRow({
   excluding,
   error,
   onExclude,
+  quoteAge,
 }: {
+  quoteAge?: string | null
   item: AllocationItem
   excluding: boolean
   error: string | null
@@ -291,7 +298,7 @@ function MobileAllocationRow({
               <MoneyValue value={item.value_usd} />
             )}
           </span>
-          <Change24h pct={item.price_change_24h_pct} />
+          <Change24h pct={item.price_change_24h_pct} age={quoteAge} />
         </span>
       </button>
       {open && (
@@ -436,7 +443,7 @@ function ExcludedAssetsStrip({
   )
 }
 
-export default function AllocationList({ items, onToggleExclude }: Props) {
+export default function AllocationList({ items, onToggleExclude, quoteAge }: Props) {
   const isMobile = useMediaQuery(MOBILE_QUERY)
   const [expanded, setExpanded] = useState(false)
   const [search, setSearch] = useState('')
@@ -517,6 +524,7 @@ export default function AllocationList({ items, onToggleExclude }: Props) {
               excluding={excludingIds.has(item.asset_id)}
               error={rowErrors[item.asset_id] ?? null}
               onExclude={() => void handleExclude(item.asset_id)}
+              quoteAge={quoteAge}
             />
           ))}
         </ul>
@@ -543,6 +551,7 @@ export default function AllocationList({ items, onToggleExclude }: Props) {
                   excluding={excludingIds.has(item.asset_id)}
                   error={rowErrors[item.asset_id] ?? null}
                   onExclude={() => void handleExclude(item.asset_id)}
+              quoteAge={quoteAge}
                 />
               ))}
             </tbody>

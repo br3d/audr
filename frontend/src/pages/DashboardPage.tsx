@@ -9,6 +9,7 @@ import type { ExcludeOverrides } from '../portfolio/exclusions'
 import { queryKeys, invalidatePortfolioGroup } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
 import MoneyValue from '../components/MoneyValue'
+import { formatQuoteAge } from '../portfolio/quoteAge'
 import AllocationList from '../components/AllocationList'
 import AllocationBar from '../components/AllocationBar'
 import InFocusPanel from '../components/InFocusPanel'
@@ -258,6 +259,7 @@ export default function DashboardPage({ setPage }: Props) {
   const totalValue = data.total_usd ?? data.priced_subtotal_usd
   const pricedCount = data.holdings.filter((h) => h.value_usd !== null && h.included).length
 
+  const quoteAge = data ? formatQuoteAge(data.valuation_time) : null
   const historyChange = history24hQuery.data ? computeHistoryChange(history24hQuery.data.items) : null
 
   // AUD-973: the two cards count different things and used to say so only
@@ -326,6 +328,7 @@ export default function DashboardPage({ setPage }: Props) {
                   {historyChange.pctLabel && <>{historyChange.pctLabel} · </>}
                   {historyChange.sign}
                   <MoneyValue value={historyChange.absUsd} /> <span className="text-muted">24h</span>
+                  {quoteAge && <span className="text-muted" data-testid="quote-age"> · {quoteAge}</span>}
                 </div>
               )}
             </div>
@@ -473,7 +476,7 @@ export default function DashboardPage({ setPage }: Props) {
               <ScanStatus runId={null} kind="discovery" label="Discover tokens" />
             </div>
           </div>
-          <AllocationList items={data.allocations} onToggleExclude={handleToggleExclude} />
+          <AllocationList items={data.allocations} quoteAge={quoteAge} onToggleExclude={handleToggleExclude} />
         </section>
       ) : (
         hasHoldings && (
