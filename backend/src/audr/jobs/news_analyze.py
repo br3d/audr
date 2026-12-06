@@ -23,8 +23,8 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -239,7 +239,9 @@ COMMON_WORD_SYMBOLS = frozenset(
     }
 )  # fmt: skip
 
-_PROXIMITY_BEFORE = re.compile(r"(?:^|\s)(on|in|via|across|through|from|using|into)\s+$", re.IGNORECASE)
+_PROXIMITY_BEFORE = re.compile(
+    r"(?:^|\s)(on|in|via|across|through|from|using|into)\s+$", re.IGNORECASE
+)
 _STOCK_TICKER = re.compile(r"\((?:NASDAQ|NYSE|AMEX|OTC|TSX|LSE)\s*:", re.IGNORECASE)
 _CORPORATE_AFTER = re.compile(
     r"^\s*(?:treasury|trust|etf|corp|inc|ltd|holdings|shares?|stock|miners?|company|firm)\b",
@@ -289,8 +291,7 @@ def _asset_mentions(
 
 def _is_common_word_asset(symbol: str, name: str) -> bool:
     return (
-        symbol.lower() in COMMON_WORD_SYMBOLS
-        or name.strip().lower() in _COMMON_ENGLISH_NAME_WORDS
+        symbol.lower() in COMMON_WORD_SYMBOLS or name.strip().lower() in _COMMON_ENGLISH_NAME_WORDS
     )
 
 
@@ -362,8 +363,10 @@ def classify_heuristic(
             match = re.search(rf"\b{re.escape(keyword)}\b", title, re.IGNORECASE)
             if match is None:
                 continue
-            if gated and not mentions and not _is_common_word_asset(
-                asset_symbol or "", asset_name or ""
+            if (
+                gated
+                and not mentions
+                and not _is_common_word_asset(asset_symbol or "", asset_name or "")
             ):
                 # Lookup gap, not a homograph: the asset is distinctive yet
                 # not named (a curated project feed's own headline). The gate
@@ -614,7 +617,8 @@ async def handle_news_analyze(session: AsyncSession, run_id: uuid.UUID) -> None:
     pruned = await _prune_old_alerts(session)
     await session.commit()
     logger.info(
-        "news_analyze run_id=%s scanned=%d created=%d suppressed=%d stale=%d below_floor=%d pruned=%d",
+        "news_analyze run_id=%s scanned=%d created=%d suppressed=%d stale=%d "
+        "below_floor=%d pruned=%d",
         run_id,
         len(articles),
         created,

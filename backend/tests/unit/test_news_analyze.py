@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import uuid
-from decimal import Decimal
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -326,7 +326,9 @@ class TestValueFloor:
         ("value", "alerts"),
         [(Decimal("0.04"), 0), (Decimal("49.99"), 0), (Decimal("50"), 1), (None, 1)],
     )
-    async def test_floor(self, monkeypatch: pytest.MonkeyPatch, value: Decimal | None, alerts: int) -> None:
+    async def test_floor(
+        self, monkeypatch: pytest.MonkeyPatch, value: Decimal | None, alerts: int
+    ) -> None:
         asset_id = uuid.uuid4()
         art = mod._PendingArticle(
             id=uuid.uuid4(),
@@ -339,7 +341,7 @@ class TestValueFloor:
         monkeypatch.setattr(mod, "_fetch_unanalyzed", AsyncMock(return_value=[art]))
         monkeypatch.setattr(mod, "_recent_story_keys", AsyncMock(return_value=set()))
         monkeypatch.setattr(mod, "_in_cooldown", AsyncMock(return_value=False))
-        monkeypatch.setattr(mod, "_held_values", AsyncMock(return_value={asset_id: value} if value is not None else {asset_id: None}))
+        monkeypatch.setattr(mod, "_held_values", AsyncMock(return_value={asset_id: value}))
         monkeypatch.setattr(mod, "_prune_old_alerts", AsyncMock(return_value=0))
         insert_alert = AsyncMock()
         monkeypatch.setattr(mod, "_insert_alert", insert_alert)
