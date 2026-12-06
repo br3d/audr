@@ -1,12 +1,22 @@
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  ReferenceDot,
+} from 'recharts'
 import type { DotItemDotProps } from 'recharts/types/util/types'
 import { Decimal } from 'decimal.js'
-import type { HistoryPoint, HistoryPeriod } from '../api/client'
+import type { HistoryPoint, HistoryPeriod, FirstPricedEvent } from '../api/client'
 import HistoryTable from './HistoryTable'
 
 interface Props {
   points: HistoryPoint[]
   period?: HistoryPeriod
+  firstPriced?: FirstPricedEvent[]
 }
 
 interface ChartDatum {
@@ -114,7 +124,36 @@ function findLastValueIndex(data: ChartDatum[]): number {
   return -1
 }
 
-export default function HistoryChart({ points, period = '30d' }: Props) {
+export interface FirstPricedMarker {
+  x: string
+  y: number
+  label: string
+}
+
+/** Compact "+$66k" style amount; exact decimals aren't needed for an annotation. */
+export function formatAddedUSD(value: string): string {
+  return '+' + formatAxisUSD(parseFloat(value)).replace(/^-/, '')
+}
+
+/** Pins each event to the first drawn point at or after its time (the snapshot
+ * that actually contains the step). Events outside the drawn range or landing on
+ * a gap are dropped rather than guessed at. */
+export function placeFirstPricedMarkers(data: ChartDatum[], events: FirstPricedEvent[]): FirstPricedMarker[] {
+  const out: FirstPricedMarker[] = []
+  for (const e of events) {
+    const t = Date.parse(e.at)
+    const hit = data.find((d) => d.value !== null && Date.parse(d.snapshotted_at) >= t)
+    if (!hit || hit.value === null) continue
+    out.push({
+      x: hit.snapshotted_at,
+      y: hit.value,
+      label: `${e.symbol} priced for the first time: ${formatAddedUSD(e.value_usd_added)}`,
+    })
+  }
+  return out
+}
+
+export default function HistoryChart({ points, period = '30d', firstPriced = [] }: Props) {
   if (points.length === 0) {
     return <p role="note">No history data available for this range.</p>
   }
@@ -128,6 +167,7 @@ export default function HistoryChart({ points, period = '30d' }: Props) {
   const values = data.map((d) => d.value).filter((v): v is number => v !== null)
   const domain = computeYDomain(values)
   const lastValueIndex = findLastValueIndex(data)
+  const markers = placeFirstPricedMarkers(data, firstPriced)
 
   const tickFormatter = (ts: string) => formatTimestamp(ts, period)
 
@@ -191,6 +231,18 @@ export default function HistoryChart({ points, period = '30d' }: Props) {
             total is an underestimate
           </span>
         )}
+        {markers.length > 0 && (
+          <ul className="history-chart-legend-gap" data-testid="first-priced-notes">
+            {markers.map((m) => (
+              <li key={`${m.x}-${m.label}`}>
+                <span aria-hidden="true" style={{ color: '#e08a00' }}>
+                  ○{' '}
+                </span>
+                {m.label}
+              </li>
+            ))}
+          </ul>
+        )}
         {hasInvalidated && (
           <span className="history-chart-legend-gap" role="note">
             Hollow markers show invalidated points — recalculated after a reorg or failed verification
@@ -234,6 +286,24 @@ export default function HistoryChart({ points, period = '30d' }: Props) {
               formatter={(value) => [formatTooltipValue(value as number | null), 'Total']}
               labelFormatter={(label) => tickFormatter(String(label))}
             />
+            {markers.map((m) => (
+              <ReferenceDot
+                key={`${m.x}-${m.label}`}
+                x={m.x}
+                y={m.y}
+                r={5}
+                fill="#fff"
+                stroke="#e08a00"
+                strokeWidth={2}
+                ifOverflow="visible"
+                shape={(p: { cx?: number; cy?: number }) => (
+                  <g data-testid="first-priced-marker">
+                    <title>{m.label}</title>
+                    <circle cx={p.cx} cy={p.cy} r={5} fill="#fff" stroke="#e08a00" strokeWidth={2} />
+                  </g>
+                )}
+              />
+            ))}
             <Area
               type="monotone"
               dataKey="value"

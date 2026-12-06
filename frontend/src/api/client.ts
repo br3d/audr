@@ -769,6 +769,13 @@ export function fetchHistory(period: HistoryPeriod, cursor?: string): Promise<Hi
   return get<HistoryResponse>(`/history?${params.toString()}`)
 }
 
+export type FirstPricedResponse = components['schemas']['FirstPricedResponse']
+export type FirstPricedEvent = components['schemas']['FirstPricedEventResponse']
+
+export function fetchFirstPriced(period: HistoryPeriod): Promise<FirstPricedResponse> {
+  return get<FirstPricedResponse>(`/history/first-priced?${new URLSearchParams({ period }).toString()}`)
+}
+
 // --- Asset news types ---
 
 export type AssetNewsItem = components['schemas']['AssetNewsItem']

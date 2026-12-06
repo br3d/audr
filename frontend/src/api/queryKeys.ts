@@ -16,6 +16,7 @@ export const queryKeys = {
   assetsExcludedStrip: () => ['assets', 'excluded-strip'] as const,
 
   history: (period: HistoryPeriod) => ['history', period] as const,
+  firstPriced: (period: HistoryPeriod) => ['history', 'first-priced', period] as const,
 
   events: (filters: { walletId: string; eventType: OnchainEventType | ''; offset: number }) =>
     ['events', filters.walletId, filters.eventType, filters.offset] as const,

@@ -4,7 +4,13 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import type { HistoryPoint } from '../api/client'
-import HistoryChart, { buildChartData, computeYDomain, formatAxisUSD } from '../components/HistoryChart'
+import HistoryChart, {
+  placeFirstPricedMarkers,
+  formatAddedUSD,
+  buildChartData,
+  computeYDomain,
+  formatAxisUSD,
+} from '../components/HistoryChart'
 
 const POINTS: HistoryPoint[] = [
   {
@@ -402,5 +408,36 @@ describe('HistoryChart', { timeout: 30_000 }, () => {
     )
     expect(monthlyTicks.every((t) => !/:\d{2}/.test(t ?? ''))).toBe(true)
     await unmount(monthly, monthlyRoot)
+  })
+})
+
+describe('first-priced markers (AUD-999)', () => {
+  const ev = (at: string, symbol = 'LIT', v = '66000.5') => ({
+    at,
+    asset_id: 'a1',
+    symbol,
+    value_usd_added: v,
+  })
+
+  it('formats the added value compactly', () => {
+    expect(formatAddedUSD('66000.5')).toBe('+$66k')
+  })
+
+  it('pins an event to the first drawn point at or after it, drops out-of-range ones', () => {
+    const data = buildChartData(POINTS_NO_GAPS)
+    const m = placeFirstPricedMarkers(data, [ev('2026-01-15T12:00:00Z'), ev('2026-02-01T00:00:00Z', 'OLD')])
+    expect(m).toHaveLength(1)
+    expect(m[0].x).toBe('2026-01-16T00:00:00Z')
+    expect(m[0].label).toBe('LIT priced for the first time: +$66k')
+  })
+
+  it('renders a legend note for each event (phone has no hover)', async () => {
+    const { container, root } = mount(
+      <HistoryChart points={POINTS_NO_GAPS} firstPriced={[ev('2026-01-15T12:00:00Z')]} />,
+    )
+    expect(container.querySelector('[data-testid="first-priced-notes"]')?.textContent).toContain(
+      'LIT priced for the first time: +$66k',
+    )
+    await unmount(container, root)
   })
 })

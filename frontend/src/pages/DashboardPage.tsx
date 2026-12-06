@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Decimal } from 'decimal.js'
-import { fetchPortfolio, fetchHistory, fetchEvents, patchAsset } from '../api/client'
+import { fetchPortfolio, fetchHistory, fetchFirstPriced, fetchEvents, patchAsset } from '../api/client'
 import type { AllocationItem, HistoryPeriod, PortfolioQuality, HistoryPoint } from '../api/client'
 import type { MainPage } from '../components/Layout'
 import { applyExclusionOverrides, pruneSettledOverrides } from '../portfolio/exclusions'
@@ -214,6 +214,14 @@ export default function DashboardPage({ setPage }: Props) {
   const historyQuery = useQuery({
     queryKey: queryKeys.history(historyPeriod),
     queryFn: () => fetchHistory(historyPeriod),
+    refetchInterval: 60_000,
+    placeholderData: keepPreviousData,
+  })
+
+  // Annotation only: a failure must never hide the chart itself.
+  const firstPricedQuery = useQuery({
+    queryKey: queryKeys.firstPriced(historyPeriod),
+    queryFn: () => fetchFirstPriced(historyPeriod),
     refetchInterval: 60_000,
     placeholderData: keepPreviousData,
   })
@@ -452,7 +460,11 @@ export default function DashboardPage({ setPage }: Props) {
                 </div>
               </div>
               <Suspense fallback={<div className="chart-loading" aria-busy="true" />}>
-                <HistoryChart points={historyQuery.data.items} period={historyPeriod} />
+                <HistoryChart
+                  points={historyQuery.data.items}
+                  period={historyPeriod}
+                  firstPriced={firstPricedQuery.data?.events}
+                />
               </Suspense>
             </section>
           )}
