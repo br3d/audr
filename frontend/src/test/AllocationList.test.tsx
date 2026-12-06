@@ -755,6 +755,8 @@ import { formatPct } from '../components/AllocationList'
 describe('formatPct (AUD-993)', () => {
   it('floors tiny non-zero shares', () => {
     expect(formatPct('0.00')).toBe('0.00%')
+    expect(formatPct('0.00', '5.57')).toBe('<0.01%')
+    expect(formatPct('0.00', '0')).toBe('0.00%')
     expect(formatPct('0.004')).toBe('<0.01%')
     expect(formatPct('0.01')).toBe('0.01%')
     expect(formatPct('12.50')).toBe('12.50%')

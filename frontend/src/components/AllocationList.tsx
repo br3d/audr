@@ -63,10 +63,14 @@ export function splitAllocations(items: AllocationItem[]): {
 }
 
 /** Unpriced rows carry no USD contribution; the spoiler summary treats them as zero. */
-/** Shares under 0.01% would round to a misleading "0.00%" — show a floor instead. Zero stays 0. */
-export function formatPct(pct: string): string {
+/**
+ * The API rounds shares to 2 dp, so a tiny priced holding arrives as "0.00".
+ * When its value is positive, that is "under 0.01%", not zero (AUD-993).
+ */
+export function formatPct(pct: string, valueUsd?: string | null): string {
   const d = new Decimal(pct)
-  return d.greaterThan(0) && d.lessThan('0.01') ? '<0.01%' : `${pct}%`
+  const positive = d.greaterThan(0) || (valueUsd != null && new Decimal(valueUsd).greaterThan(0))
+  return positive && d.lessThan('0.01') ? '<0.01%' : `${pct}%`
 }
 
 function sum(items: AllocationItem[], key: 'value_usd' | 'percentage'): string {
@@ -169,7 +173,7 @@ function AllocationRow({
           <span className="text-muted">—</span>
         ) : (
           <span className="allocation-pct" aria-label={`${item.percentage} percent`}>
-            {formatPct(item.percentage)}
+            {formatPct(item.percentage, item.value_usd)}
           </span>
         )}
       </td>
@@ -315,7 +319,7 @@ function MobileAllocationRow({
             </div>
             <div>
               <dt>Share</dt>
-              <dd>{isUnpriced ? '—' : formatPct(item.percentage)}</dd>
+              <dd>{isUnpriced ? '—' : formatPct(item.percentage, item.value_usd)}</dd>
             </div>
             <div>
               <dt>Status</dt>
@@ -579,7 +583,9 @@ export default function AllocationList({ items, onToggleExclude, quoteAge }: Pro
           </span>
           <span className="allocation-spoiler-meta">
             <MoneyValue value={sum(hidden, 'value_usd')} />
-            <span className="allocation-spoiler-pct">{formatPct(sum(hidden, 'percentage'))}</span>
+            <span className="allocation-spoiler-pct">
+              {formatPct(sum(hidden, 'percentage'), sum(hidden, 'value_usd'))}
+            </span>
           </span>
         </button>
       )}
