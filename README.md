@@ -28,6 +28,37 @@ private key.**
   in this capture are from a test instance, not a real portfolio.</em>
 </p>
 
+<p align="center">
+  <img src="assets/screenshots/wallets.png" alt="The audr Wallets page: two watch-only Ethereum addresses, each with a USD total, a refresh button and a token search. No wallet connection is required." width="900">
+</p>
+
+<p align="center">
+  <em>Wallets. Each row is a public address you add yourself — no connection
+  and no signature. The name is a label only, and audr does not check that you
+  own it. <strong>Demonstration data</strong> — these addresses and figures are
+  from a test instance.</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/dashboard-overview_1.png" alt="The audr AI assistant before a question: suggested prompts for a daily brief, concentration risk, news impact, alert triage, biggest movers and an asset deep dive" width="900">
+</p>
+
+<p align="center">
+  <em>The AI assistant, with the suggested prompts: a daily brief, concentration,
+  news impact, alert triage, the biggest movers and a single-asset deep dive.</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/dashboard-overview_2.png" alt="An audr AI assistant reply to a news-impact prompt, naming which headlines clear the importance bar, how they relate to holdings, and listing the ignored headlines by title" width="900">
+</p>
+
+<p align="center">
+  <em>A news-impact answer in the same assistant: which headlines clear the
+  importance bar, how they line up with the holdings, and the rest by title
+  only. <strong>Demonstration data</strong> — the holdings and headlines are
+  from a test instance.</em>
+</p>
+
 ---
 
 ## What you get
@@ -104,8 +135,8 @@ localhost — see [operations.md](docs/operations.md#tls--https-proxy).
   provider credentials and wallet labels are encrypted. Threat model:
   [security-at-rest.md](docs/security-at-rest.md).
 
-News, AI recommendations and address-security monitoring are *not* in this
-release — they are proposals in the [roadmap](docs/roadmap.md).
+Address-security monitoring is *not* in this release — it remains a proposal
+in the [roadmap](docs/roadmap.md).
 
 ---
 
