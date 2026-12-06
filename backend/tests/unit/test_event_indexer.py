@@ -13,6 +13,7 @@ from audr.providers.rpc_reader import (
     APPROVAL_TOPIC,
     TRANSFER_TOPIC,
     LogEntry,
+    RpcError,
     _pad_address_topic,
     _topic_to_address,
     decode_transfer_amount,
@@ -298,3 +299,41 @@ class TestBlockTime:
             block_time=bt,
         )
         assert session.execute.call_args.args[1]["block_time"] == bt
+
+
+@pytest.mark.unit
+class TestBackfillBlockTimes:
+    """AUD-1001: NULL block_time rows are filled one RPC call per distinct block."""
+
+    @pytest.mark.asyncio
+    async def test_fills_and_tolerates_rpc_failure(self) -> None:
+        from datetime import UTC, datetime
+
+        from audr.jobs.event_indexer import backfill_block_times
+
+        ts = datetime(2026, 1, 1, tzinfo=UTC)
+        select_result = [(300,), (200,), (100,)]
+        update_result = MagicMock()
+        update_result.fetchall.return_value = [(1,), (2,)]
+        session = MagicMock()
+        session.execute = AsyncMock(side_effect=[select_result, update_result, update_result])
+        session.flush = AsyncMock()
+        reader = MagicMock()
+        reader.get_block_time = AsyncMock(side_effect=[ts, RpcError("boom"), ts])
+
+        updated = await backfill_block_times(session, reader)
+
+        assert updated == 4  # blocks 300 and 100; 200 skipped, stays NULL
+        assert reader.get_block_time.await_count == 3
+        assert session.execute.await_count == 3  # select + 2 updates
+
+    @pytest.mark.asyncio
+    async def test_nothing_to_do_makes_no_rpc_calls(self) -> None:
+        from audr.jobs.event_indexer import backfill_block_times
+
+        session = MagicMock()
+        session.execute = AsyncMock(return_value=[])
+        reader = MagicMock()
+        reader.get_block_time = AsyncMock()
+        assert await backfill_block_times(session, reader) == 0
+        reader.get_block_time.assert_not_awaited()

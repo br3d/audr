@@ -52,6 +52,11 @@ logger = logging.getLogger(__name__)
 
 _MAINNET_CHAIN_ID = 1
 
+# Distinct blocks whose NULL block_time is backfilled per run (AUD-1001). Bounded
+# so a large legacy table cannot stall the worker loop; remaining blocks are
+# picked up by later runs.
+BLOCK_TIME_BACKFILL_PER_RUN = 100
+
 
 async def handle_event_indexer(session: AsyncSession, run_id: uuid.UUID) -> None:
     """Index ERC-20 Transfer events for all active wallets."""
@@ -111,6 +116,8 @@ async def handle_event_indexer(session: AsyncSession, run_id: uuid.UUID) -> None
             total_events += indexed
             chunks_remaining -= chunks_used
 
+        await backfill_block_times(session, reader, run_id=run_id)
+
     if deferred_wallets:
         logger.info(
             "event_indexer run_id=%s chunk budget exhausted — deferred wallets=%d to next run",
@@ -123,6 +130,56 @@ async def handle_event_indexer(session: AsyncSession, run_id: uuid.UUID) -> None
         run_id,
         total_events,
     )
+
+
+async def backfill_block_times(
+    session: AsyncSession,
+    reader: RpcReader,
+    *,
+    run_id: uuid.UUID | None = None,
+    limit: int = BLOCK_TIME_BACKFILL_PER_RUN,
+) -> int:
+    """Fill NULL ``onchain_event.block_time`` (rows indexed before migration 0047).
+
+    One ``get_block_time`` call per distinct block, newest blocks first. RPC
+    failures are tolerated: the block stays NULL and is retried next run.
+    Idempotent — only touches rows where block_time IS NULL. Returns rows updated.
+    """
+    result = await session.execute(
+        sa.text(
+            "SELECT DISTINCT block_number FROM onchain_event"
+            " WHERE block_time IS NULL ORDER BY block_number DESC LIMIT :limit"
+        ),
+        {"limit": limit},
+    )
+    blocks = [int(r[0]) for r in result]
+    updated = 0
+    failed = 0
+    for blk in blocks:
+        try:
+            ts = await reader.get_block_time(blk)
+        except (RpcError, MalformedResponseError):
+            failed += 1
+            logger.warning("event_indexer block_time backfill unavailable block=%d", blk)
+            continue
+        res = await session.execute(
+            sa.text(
+                "UPDATE onchain_event SET block_time = :ts"
+                " WHERE block_number = :blk AND block_time IS NULL RETURNING id"
+            ),
+            {"ts": ts, "blk": blk},
+        )
+        updated += len(res.fetchall())
+    if blocks:
+        await session.flush()
+        logger.info(
+            "event_indexer run_id=%s block_time backfill blocks=%d failed=%d rows=%d",
+            run_id,
+            len(blocks),
+            failed,
+            updated,
+        )
+    return updated
 
 
 # ---------------------------------------------------------------------------
