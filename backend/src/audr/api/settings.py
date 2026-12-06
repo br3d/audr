@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -43,6 +43,7 @@ from audr.settings.schedules import (
     resume_schedule,
     update_schedule,
 )
+from audr.version import get_build_info
 from audr.wallets.service import get_wallet
 
 router = APIRouter(prefix="/api/v1")
@@ -58,6 +59,8 @@ _DB_TO_FE: dict[str, str] = {
     "valuation": "valuation",
 }
 _FE_TO_DB: dict[str, str] = {v: k for k, v in _DB_TO_FE.items()}
+
+JobStatusFilter = Literal["pending", "running", "completed", "failed", "cancelled"]
 
 # Kinds that may be scoped to a single wallet (AUD-399/AUD-400) — the
 # per-wallet "Refresh balances" / "Discover tokens" actions on the wallet
@@ -621,6 +624,7 @@ async def list_jobs(
     _session: Annotated[Session, Depends(_require_session)],
     db: AsyncSession = Depends(get_db),
     kind: str | None = None,
+    status: JobStatusFilter | None = None,
     cursor: str | None = None,
     limit: int = 20,
 ) -> JobsListResponse:
@@ -635,6 +639,11 @@ async def list_jobs(
         kind_db = _FE_TO_DB.get(kind, kind)
         conditions.append("kind = :kind")
         params["kind"] = kind_db
+
+    if status is not None:
+        # API name "running" is stored as "in_progress" (see _map_job_row).
+        conditions.append("status = :status")
+        params["status"] = "in_progress" if status == "running" else status
 
     if cursor is not None:
         try:
@@ -783,7 +792,7 @@ async def get_status(
             unpriced_count=quotes.unpriced_count,
         ),
         schedules=settings.schedules,
-        version=None,
+        version=get_build_info().version,
     )
 
 

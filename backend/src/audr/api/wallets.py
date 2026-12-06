@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from audr.api.auth import _require_csrf, _require_session
 from audr.auth.models import Session
 from audr.db import get_db
+from audr.wallets.coverage import get_wallet_coverage
 from audr.wallets.models import Wallet
 from audr.wallets.service import (
     InvalidAddressError,
@@ -82,14 +83,29 @@ class WalletsListOut(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _wallet_to_out(wallet: Wallet) -> WalletOut:
+async def _coverage_for(
+    db: AsyncSession, wallets: list[Wallet]
+) -> dict[uuid.UUID, WalletCoverageOut]:
+    cov = await get_wallet_coverage(db, [w.id for w in wallets])
+    return {
+        wid: WalletCoverageOut(
+            status=c.status,
+            catalog_attempted=c.catalog_attempted,
+            catalog_total=c.catalog_total,
+            completed_at=c.completed_at.isoformat() if c.completed_at else None,
+        )
+        for wid, c in cov.items()
+    }
+
+
+def _wallet_to_out(wallet: Wallet, coverage: WalletCoverageOut | None = None) -> WalletOut:
     return WalletOut(
         id=str(wallet.id),
         address=wallet.address,
         label=wallet.label or None,
         chain_id=1,
         tracking_active=(wallet.status == "active"),
-        coverage=None,
+        coverage=coverage,
         created_at=wallet.created_at.isoformat(),
     )
 
@@ -118,8 +134,9 @@ async def get_wallets(
 
     wallets, next_cursor = await list_wallets_page(db, cursor=cursor_uuid, limit=limit)
     now = datetime.now(tz=UTC)
+    cov = await _coverage_for(db, wallets)
     return WalletsListOut(
-        items=[_wallet_to_out(w) for w in wallets],
+        items=[_wallet_to_out(w, cov.get(w.id)) for w in wallets],
         next_cursor=str(next_cursor) if next_cursor is not None else None,
         request_id=str(uuid.uuid4()),
         generated_at=now.isoformat(),

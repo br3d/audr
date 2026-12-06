@@ -8,7 +8,7 @@ routes (``/api/v1/tokens*`` is not in the token allow-list).
 from __future__ import annotations
 
 import uuid
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -43,6 +43,8 @@ class TokenOut(BaseModel):
     created_at: str
     last_used_at: str | None
     redact_addresses: bool
+    # True once expires_at has passed; such tokens are rejected but still listed.
+    expired: bool = False
 
 
 class TokenCreatedOut(TokenOut):
@@ -64,6 +66,7 @@ def _token_to_out(t: ApiToken) -> TokenOut:
         created_at=t.created_at.astimezone(UTC).isoformat(),
         last_used_at=t.last_used_at.astimezone(UTC).isoformat() if t.last_used_at else None,
         redact_addresses=t.redact_addresses,
+        expired=t.expires_at is not None and t.expires_at <= datetime.now(tz=UTC),
     )
 
 

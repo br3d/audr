@@ -538,7 +538,8 @@ async def test_gaps_quality_snapshot_materializes_history_point(
 
     result = await materialize_history_point(db_session, snapshot_id=sid)
     assert result.quality == "gaps"
-    assert result.has_gap is True
+    # AUD-990: confirmed-unpriced dust is a real total, not an underestimate.
+    assert result.has_gap is False
 
 
 async def test_has_gap_false_for_complete_quality_snapshot(

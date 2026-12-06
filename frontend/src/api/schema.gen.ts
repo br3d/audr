@@ -2638,6 +2638,11 @@ export interface components {
         TokenCreatedOut: {
             /** Created At */
             created_at: string;
+            /**
+             * Expired
+             * @default false
+             */
+            expired: boolean;
             /** Expires At */
             expires_at: string | null;
             /** Id */
@@ -2657,6 +2662,11 @@ export interface components {
         TokenOut: {
             /** Created At */
             created_at: string;
+            /**
+             * Expired
+             * @default false
+             */
+            expired: boolean;
             /** Expires At */
             expires_at: string | null;
             /** Id */
@@ -4102,6 +4112,7 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: string | null;
+                status?: ("pending" | "running" | "completed" | "failed" | "cancelled") | null;
                 cursor?: string | null;
                 limit?: number;
             };

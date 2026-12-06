@@ -489,3 +489,30 @@ async def test_revoked_token_disappears_from_list(http_client: httpx.AsyncClient
     items = r2.json()["items"]
     assert len(items) == 1
     assert items[0]["name"] == "keep"
+
+
+async def test_list_tokens_marks_expired(
+    http_client: httpx.AsyncClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """AUD-990: expired tokens stay listed but are flagged expired=true."""
+    csrf = await _setup_and_login(http_client)
+    live_id, _ = await _mint_token_via_api(http_client, csrf, name="live")
+    old_id, _ = await _mint_token_via_api(http_client, csrf, name="old")
+    async with db_session_factory() as session:
+        async with session.begin():
+            await session.execute(
+                sa.text("UPDATE api_token SET expires_at = :t WHERE id = :i"),
+                {"t": datetime.now(UTC) - timedelta(days=1), "i": old_id},
+            )
+    items = {t["id"]: t for t in (await http_client.get("/api/v1/tokens")).json()["items"]}
+    assert items[live_id]["expired"] is False
+    assert items[old_id]["expired"] is True
+
+
+async def test_status_version_matches_version_endpoint(http_client: httpx.AsyncClient) -> None:
+    """AUD-990: /status reports the same version string as /version."""
+    await _setup_and_login(http_client)
+    expected = (await http_client.get("/api/v1/version")).json()["version"]
+    body = (await http_client.get("/api/v1/status")).json()
+    assert body["version"] == expected

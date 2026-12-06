@@ -26,6 +26,7 @@ from audr.portfolio.aggregation import (
     PortfolioView,
     build_portfolio_view,
 )
+from audr.wallets.coverage import latest_discovery_completed_at
 
 logger = logging.getLogger(__name__)
 
@@ -187,7 +188,9 @@ def _allocation_out(allocation: AllocationView) -> AllocationItemOut:
     )
 
 
-def _to_response(view: PortfolioView, *, now: datetime) -> PortfolioResponseOut:
+def _to_response(
+    view: PortfolioView, *, now: datetime, discovery_completed_at: datetime | None = None
+) -> PortfolioResponseOut:
     quality = _map_quality(view.quality, total_is_null=view.total_usd is None)
     return PortfolioResponseOut(
         snapshot_id=view.snapshot_id,
@@ -205,7 +208,9 @@ def _to_response(view: PortfolioView, *, now: datetime) -> PortfolioResponseOut:
         balance_observed_at=(
             view.balance_observed_at.isoformat() if view.balance_observed_at else None
         ),
-        discovery_completed_at=None,
+        discovery_completed_at=(
+            discovery_completed_at.isoformat() if discovery_completed_at else None
+        ),
         holdings=[_holding_out(h) for h in view.holdings],
         allocations=[_allocation_out(a) for a in view.allocations],
         stale_contribution_usd=view.stale_contribution_usd,
@@ -228,4 +233,5 @@ async def get_portfolio(
     """Return the current portfolio from the latest published valuation snapshot."""
     now = datetime.now(tz=UTC)
     view = await build_portfolio_view(db, wallet_id=wallet_id, now=now)
-    return _to_response(view, now=now)
+    completed = await latest_discovery_completed_at(db)
+    return _to_response(view, now=now, discovery_completed_at=completed)

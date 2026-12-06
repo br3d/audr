@@ -50,6 +50,10 @@ _VERSIONS = _BACKEND / "migrations" / "versions"
 # deploy. Make it explicitly, and write the reason: the person who needs it is
 # reading a failed deploy at the time.
 IRREVERSIBLE: dict[str, str] = {
+    "0046": (
+        "Data fix: cleared has_gap on 'gaps' history points and relabelled one "
+        "asset KNC -> KNCL. The old flags and symbol were the bug."
+    ),
     "0007": (
         "Rewrote string column server defaults in place. The pre-0007 defaults "
         "were the bug, and no record of the old values survives the UPDATE, so "

@@ -158,3 +158,36 @@ async def test_list_jobs_cursor_composes_with_kind_filter(
     page2 = r2.json()
     assert page2["items"][0]["id"] == str(rpc_ids[0])
     assert page2["next_cursor"] is None
+
+
+@pytest.mark.integration
+async def test_list_jobs_status_filter(
+    http_client: httpx.AsyncClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """AUD-990: ?status= filters (API 'running' == DB 'in_progress'); bad values 422."""
+    csrf = await _setup_and_get_csrf(http_client)
+    base = datetime(2026, 1, 1, tzinfo=UTC)
+    async with db_session_factory() as session:
+        async with session.begin():
+            for i, st in enumerate(["completed", "failed", "in_progress", "failed"]):
+                await session.execute(
+                    text(
+                        "INSERT INTO job_run (id, kind, status, created_at)"
+                        " VALUES (:id, 'balance_scan', :st, :ts)"
+                    ),
+                    {"id": str(uuid.uuid4()), "st": st, "ts": base + timedelta(seconds=i)},
+                )
+    h = {"x-csrf-token": csrf}
+    r = await http_client.get(_JOBS_URL, params={"status": "failed"}, headers=h)
+    assert r.status_code == 200
+    assert [j["status"] for j in r.json()["items"]] == ["failed", "failed"]
+    r = await http_client.get(_JOBS_URL, params={"status": "running"}, headers=h)
+    assert [j["status"] for j in r.json()["items"]] == ["running"]
+    r = await http_client.get(_JOBS_URL, params={"status": "bogus"}, headers=h)
+    assert r.status_code == 422
+    # Leave no in_progress row behind: it would block other suites' workers
+    # (uq_job_run_kind_active).
+    async with db_session_factory() as session:
+        async with session.begin():
+            await session.execute(text("DELETE FROM job_run"))

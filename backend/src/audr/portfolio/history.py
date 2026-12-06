@@ -99,7 +99,9 @@ async def materialize_history_point(
             v = Decimal(str(line["value_usd"]))
             total_value_usd = (total_value_usd or Decimal(0)) + v
 
-    has_gap = quality in ("stale", "partial", "gaps", "unknown")
+    # AUD-990: "gaps" (confirmed-unpriced dust only) is a real total (AUD-361),
+    # so it is not an underestimate; the per-point quality still records it.
+    has_gap = quality in ("stale", "partial", "unknown")
     point_id = uuid.uuid4()
 
     await session.execute(
