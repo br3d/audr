@@ -103,7 +103,12 @@ function Change24h({ pct, age }: { pct: string | null; age?: string | null }) {
     <span className={`allocation-change ${isUp ? 'text-success' : 'text-danger'}`}>
       {isUp ? '+' : ''}
       {pct}%
-      {age && <span className="text-muted allocation-quote-age" title={age}> · {age.replace('prices ', '')}</span>}
+      {age && (
+        <span className="text-muted allocation-quote-age" title={age}>
+          {' '}
+          · {age.replace('prices ', '')}
+        </span>
+      )}
     </span>
   )
 }
@@ -551,7 +556,7 @@ export default function AllocationList({ items, onToggleExclude, quoteAge }: Pro
                   excluding={excludingIds.has(item.asset_id)}
                   error={rowErrors[item.asset_id] ?? null}
                   onExclude={() => void handleExclude(item.asset_id)}
-              quoteAge={quoteAge}
+                  quoteAge={quoteAge}
                 />
               ))}
             </tbody>

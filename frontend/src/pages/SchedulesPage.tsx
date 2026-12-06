@@ -232,8 +232,9 @@ function NewsAnalysisCard() {
       </div>
 
       <p className="muted-text mt-8">
-        When on, each incoming news article is scored for significance by {llmName ? <strong>{llmName}</strong> : 'your configured LLM provider'} (an
-        external, third-party provider) before it is cached. Articles scoring below the threshold are not saved. Off by default, and
+        When on, each incoming news article is scored for significance by{' '}
+        {llmName ? <strong>{llmName}</strong> : 'your configured LLM provider'} (an external, third-party
+        provider) before it is cached. Articles scoring below the threshold are not saved. Off by default, and
         off behaves exactly like today — nothing changes in how news is ingested or shown.
       </p>
 

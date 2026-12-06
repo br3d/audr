@@ -87,8 +87,8 @@ export default function InFocusPanel({ allocations, setPage, showAll = false }: 
       )}
 
       <label className="infocus-small text-secondary">
-        <input type="checkbox" checked={showSmall} onChange={(e) => setShowSmall(e.target.checked)} /> Show small
-        positions (under $50)
+        <input type="checkbox" checked={showSmall} onChange={(e) => setShowSmall(e.target.checked)} /> Show
+        small positions (under $50)
       </label>
 
       {failed.length > 0 && (

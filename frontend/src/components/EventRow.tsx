@@ -33,9 +33,7 @@ export default function EventRow({ event, walletLabel }: Props) {
           {event.value_usd === null ? (
             <span className="event-amount text-muted">—</span>
           ) : (
-            <span
-              className={`event-amount ${isIncome ? 'text-success' : 'text-danger'}`}
-            >
+            <span className={`event-amount ${isIncome ? 'text-success' : 'text-danger'}`}>
               {isIncome ? '+' : '−'}
               <MoneyValue value={event.value_usd} />
             </span>

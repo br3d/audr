@@ -328,7 +328,12 @@ export default function DashboardPage({ setPage }: Props) {
                   {historyChange.pctLabel && <>{historyChange.pctLabel} · </>}
                   {historyChange.sign}
                   <MoneyValue value={historyChange.absUsd} /> <span className="text-muted">24h</span>
-                  {quoteAge && <span className="text-muted" data-testid="quote-age"> · {quoteAge}</span>}
+                  {quoteAge && (
+                    <span className="text-muted" data-testid="quote-age">
+                      {' '}
+                      · {quoteAge}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -476,7 +481,11 @@ export default function DashboardPage({ setPage }: Props) {
               <ScanStatus runId={null} kind="discovery" label="Discover tokens" />
             </div>
           </div>
-          <AllocationList items={data.allocations} quoteAge={quoteAge} onToggleExclude={handleToggleExclude} />
+          <AllocationList
+            items={data.allocations}
+            quoteAge={quoteAge}
+            onToggleExclude={handleToggleExclude}
+          />
         </section>
       ) : (
         hasHoldings && (

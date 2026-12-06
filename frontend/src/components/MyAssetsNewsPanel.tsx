@@ -35,7 +35,9 @@ interface Props {
  */
 export default function MyAssetsNewsPanel({ assets: allAssets, setPage }: Props) {
   const [showSmall] = useShowSmall()
-  const assets = showSmall ? allAssets : allAssets.filter((a) => a.value_usd === undefined || !isDust({ value_usd: a.value_usd }))
+  const assets = showSmall
+    ? allAssets
+    : allAssets.filter((a) => a.value_usd === undefined || !isDust({ value_usd: a.value_usd }))
   const results = useQueries({
     queries: assets.map((a) => ({
       queryKey: queryKeys.assetNewsLatest(a.asset_id),
