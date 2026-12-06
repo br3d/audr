@@ -128,7 +128,7 @@ class SessionResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-def _set_session_cookie(response: Response, session_id: UUID) -> None:
+def _set_session_cookie(request: Request, response: Response, session_id: UUID) -> None:
     response.set_cookie(
         key=_COOKIE_NAME,
         value=str(session_id),
@@ -136,7 +136,10 @@ def _set_session_cookie(response: Response, session_id: UUID) -> None:
         samesite="lax",
         path="/",
         max_age=_SESSION_MAX_AGE,
-        secure=False,
+        # Secure only when the request arrived over HTTPS (uvicorn rewrites the
+        # scheme from X-Forwarded-Proto for trusted proxies); plain-HTTP LAN
+        # access must keep working (AUD-991).
+        secure=request.url.scheme == "https",
     )
 
 
@@ -299,6 +302,7 @@ async def get_setup_status(db: AsyncSession = Depends(get_db)) -> SetupStatusRes
 @router.post("/setup", response_model=TokenResponse, status_code=http_status.HTTP_201_CREATED)
 async def post_setup(
     body: PasswordBody,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
@@ -309,13 +313,14 @@ async def post_setup(
             status_code=http_status.HTTP_409_CONFLICT,
             detail="Owner already configured",
         ) from exc
-    _set_session_cookie(response, session_id)
+    _set_session_cookie(request, response, session_id)
     return TokenResponse(csrf_token=csrf_token)
 
 
 @router.post("/auth/login", response_model=TokenResponse)
 async def post_login(
     body: LoginBody,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
@@ -332,7 +337,7 @@ async def post_login(
             status_code=http_status.HTTP_401_UNAUTHORIZED,
             detail="Invalid credentials",
         ) from exc
-    _set_session_cookie(response, session_id)
+    _set_session_cookie(request, response, session_id)
     return TokenResponse(csrf_token=csrf_token)
 
 

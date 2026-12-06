@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
@@ -39,6 +39,19 @@ from audr.api.wallets import router as wallets_router
 from audr.api.wellknown import router as wellknown_router
 from audr.config import get_spa_settings
 from audr.version import __version__
+
+# CSP fits the built SPA: same-origin script/connect/img (icons are proxied);
+# React inline style attributes need 'unsafe-inline' for styles only (AUD-991).
+_SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
+        "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    ),
+}
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +93,19 @@ def create_app() -> FastAPI:
         )
         response = await call_next(request)
         response.headers["X-Request-Id"] = str(rid)
+        return response
+
+    @app.middleware("http")
+    async def security_headers(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response: Response = await call_next(request)
+        for name, value in _SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if request.url.scheme == "https":
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
         return response
 
     @app.middleware("http")
