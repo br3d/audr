@@ -1473,6 +1473,65 @@
         "title": "EventsResponse",
         "type": "object"
       },
+      "FirstPricedEventResponse": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          },
+          "value_usd_added": {
+            "title": "Value Usd Added",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "asset_id",
+          "symbol",
+          "value_usd_added"
+        ],
+        "title": "FirstPricedEventResponse",
+        "type": "object"
+      },
+      "FirstPricedResponse": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/FirstPricedEventResponse"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "period",
+          "events",
+          "request_id",
+          "generated_at"
+        ],
+        "title": "FirstPricedResponse",
+        "type": "object"
+      },
       "FreshnessOut": {
         "properties": {
           "alerts_as_of": {
@@ -6792,6 +6851,87 @@
           }
         },
         "summary": "Get History"
+      }
+    },
+    "/api/v1/history/first-priced": {
+      "get": {
+        "description": "Events where a held asset was priced for the first time (>= $50 added).\n\nExplains vertical steps in the history chart. Newest first.",
+        "operationId": "get_history_first_priced_api_v1_history_first_priced_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "7d",
+              "enum": [
+                "24h",
+                "7d",
+                "30d",
+                "90d",
+                "1y",
+                "all"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "sid",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstPricedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get History First Priced"
       }
     },
     "/api/v1/history/{snapshot_id}": {

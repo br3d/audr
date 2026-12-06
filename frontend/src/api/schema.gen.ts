@@ -518,6 +518,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/history/first-priced": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get History First Priced
+         * @description Events where a held asset was priced for the first time (>= $50 added).
+         *
+         *     Explains vertical steps in the history chart. Newest first.
+         */
+        get: operations["get_history_first_priced_api_v1_history_first_priced_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/history/{snapshot_id}": {
         parameters: {
             query?: never;
@@ -1785,6 +1807,28 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
+        };
+        /** FirstPricedEventResponse */
+        FirstPricedEventResponse: {
+            /** Asset Id */
+            asset_id: string;
+            /** At */
+            at: string;
+            /** Symbol */
+            symbol: string;
+            /** Value Usd Added */
+            value_usd_added: string;
+        };
+        /** FirstPricedResponse */
+        FirstPricedResponse: {
+            /** Events */
+            events: components["schemas"]["FirstPricedEventResponse"][];
+            /** Generated At */
+            generated_at: string;
+            /** Period */
+            period: string;
+            /** Request Id */
+            request_id: string;
         };
         /** FreshnessOut */
         FreshnessOut: {
@@ -3885,6 +3929,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_first_priced_api_v1_history_first_priced_get: {
+        parameters: {
+            query?: {
+                period?: "24h" | "7d" | "30d" | "90d" | "1y" | "all";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                sid?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FirstPricedResponse"];
                 };
             };
             /** @description Validation Error */

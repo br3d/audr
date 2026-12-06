@@ -28,6 +28,7 @@ from audr.portfolio.history_query import (
     MAX_POINTS,
     SnapshotDetail,
     get_snapshot_detail,
+    query_first_priced_events,
     query_history,
 )
 
@@ -57,6 +58,21 @@ class HistoryResponse(BaseModel):
     items: list[HistoryEntryResponse]
     # Opaque cursor: pass back to get the next page; null = no more pages.
     next_cursor: str | None = None
+    request_id: str
+    generated_at: str
+
+
+class FirstPricedEventResponse(BaseModel):
+    at: str
+    asset_id: str
+    symbol: str
+    # Decimal string: value the asset added to the total when first priced.
+    value_usd_added: str
+
+
+class FirstPricedResponse(BaseModel):
+    period: str
+    events: list[FirstPricedEventResponse]
     request_id: str
     generated_at: str
 
@@ -139,6 +155,33 @@ async def get_history(
         period=period,
         items=items,
         next_cursor=str(page.next_cursor) if page.next_cursor is not None else None,
+        request_id=str(uuid.uuid4()),
+        generated_at=datetime.now(tz=UTC).isoformat(),
+    )
+
+
+@router.get("/history/first-priced", response_model=FirstPricedResponse)
+async def get_history_first_priced(
+    _auth: Annotated[ReadPrincipal, Depends(_require_read_auth)],
+    db: AsyncSession = Depends(get_db),
+    period: Literal["24h", "7d", "30d", "90d", "1y", "all"] = Query(default="7d"),
+) -> FirstPricedResponse:
+    """Events where a held asset was priced for the first time (>= $50 added).
+
+    Explains vertical steps in the history chart. Newest first.
+    """
+    events = await query_first_priced_events(db, period=period)
+    return FirstPricedResponse(
+        period=period,
+        events=[
+            FirstPricedEventResponse(
+                at=e.at.isoformat(),
+                asset_id=str(e.asset_id),
+                symbol=e.symbol,
+                value_usd_added=_fmt(e.value_usd_added),
+            )
+            for e in events
+        ],
         request_id=str(uuid.uuid4()),
         generated_at=datetime.now(tz=UTC).isoformat(),
     )

@@ -63,6 +63,18 @@ class HistoryEntry:
     is_gap_marker: bool = False
 
 
+# Same $50 dust floor as the dashboard's "show small positions" cut (AUD-995).
+FIRST_PRICED_MIN_USD = Decimal(50)
+
+
+@dataclass
+class FirstPricedEvent:
+    at: datetime
+    asset_id: uuid.UUID
+    symbol: str
+    value_usd_added: Decimal
+
+
 @dataclass
 class SnapshotLine:
     wallet_id: uuid.UUID
@@ -460,3 +472,65 @@ def _inject_gaps(
             )
         result.append(entries[i])
     return result
+
+
+async def query_first_priced_events(
+    session: AsyncSession,
+    *,
+    period: Period = "7d",
+) -> list[FirstPricedEvent]:
+    """Events where a held asset got its first price (AUD-998).
+
+    The chart total jumps when a position that was carried unpriced (price_usd
+    NULL) is priced for the first time; these events let the UI explain the step.
+    An event is the earliest published snapshot with a priced line for the asset,
+    and only if an earlier snapshot carried the asset unpriced (so a freshly
+    acquired position, or a price that merely flapped, is not "first priced").
+    value_usd_added sums the asset's lines in that snapshot across wallets; events
+    below FIRST_PRICED_MIN_USD and excluded assets are dropped. Newest first.
+    """
+    since = _period_start(period)
+    result = await session.execute(
+        sa.text(
+            """
+            WITH first_priced AS (
+                SELECT vl.asset_id, MIN(vs.snapshotted_at) AS at
+                FROM valuation_line vl
+                JOIN valuation_snapshot vs ON vs.id = vl.snapshot_id
+                WHERE vl.price_usd IS NOT NULL
+                  AND vs.published_at IS NOT NULL
+                GROUP BY vl.asset_id
+            )
+            SELECT fp.at, a.id::text, a.symbol,
+                   (SELECT COALESCE(SUM(vl.value_usd), 0)::text
+                    FROM valuation_line vl
+                    JOIN valuation_snapshot vs ON vs.id = vl.snapshot_id
+                    WHERE vl.asset_id = fp.asset_id
+                      AND vl.price_usd IS NOT NULL
+                      AND vs.published_at IS NOT NULL
+                      AND vs.snapshotted_at = fp.at) AS added
+            FROM first_priced fp
+            JOIN asset a ON a.id = fp.asset_id
+            WHERE NOT COALESCE(a.excluded, false)
+              AND (CAST(:since AS timestamptz) IS NULL OR fp.at >= :since)
+              AND EXISTS (
+                SELECT 1
+                FROM valuation_line u
+                JOIN valuation_snapshot us ON us.id = u.snapshot_id
+                WHERE u.asset_id = fp.asset_id
+                  AND u.price_usd IS NULL
+                  AND us.published_at IS NOT NULL
+                  AND us.snapshotted_at < fp.at
+              )
+            ORDER BY fp.at DESC
+            """
+        ),
+        {"since": since},
+    )
+    return [
+        FirstPricedEvent(
+            at=r[0], asset_id=uuid.UUID(r[1]), symbol=r[2], value_usd_added=Decimal(r[3])
+        )
+        for r in result
+        if Decimal(r[3]) >= FIRST_PRICED_MIN_USD
+    ]

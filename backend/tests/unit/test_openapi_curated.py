@@ -48,6 +48,7 @@ _EXPECTED_ALLOWED_PATHS = frozenset(
         "/api/v1/assets/{asset_id}/icon",
         "/api/v1/assets/{asset_id}/news",
         "/api/v1/history",
+        "/api/v1/history/first-priced",
         "/api/v1/history/{snapshot_id}",
         "/api/v1/events",
         "/api/v1/allowances",
