@@ -23,12 +23,13 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass
+from decimal import Decimal
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from audr.jobs.news import NEWS_RETENTION
+from audr.jobs.news import _COMMON_ENGLISH_NAME_WORDS, NEWS_RETENTION
 
 logger = logging.getLogger(__name__)
 
@@ -213,33 +214,132 @@ def _token_index_at(spans: list[tuple[int, int]], char_pos: int) -> int:
     return len(spans) - 1
 
 
-def _is_near_event(title: str, keyword_match: re.Match[str], asset_terms: tuple[str, ...]) -> bool:
-    """True if any asset term sits within `_PROXIMITY_WINDOW` words of the keyword.
+# Minimum holding value for an alert (AUD-996, same floor as the AUD-988 "In
+# focus" decision). Below it the article stays in the news feed, only the
+# alert is skipped. Unknown value (no priced line) is NOT below the floor:
+# unknown != zero.
+ALERT_VALUE_FLOOR_USD = Decimal("50")
 
-    Fails open (returns True) when none of `asset_terms` can be located in
-    the title — this gate only narrows an existing match, so it must never
-    be the reason a real match goes unmatched because of a lookup gap
-    upstream.
+# Symbols that are ordinary English words (AUD-996, extends AUD-733/739). A
+# bare word match on one of these proves nothing ("REAL people", "ONE of the
+# largest"), so they match only as `$SYM`, `(SYM)`, or the contract address.
+# Maintained list: add a symbol here when a headline false-positive shows up.
+COMMON_WORD_SYMBOLS = frozenset(
+    {
+        "one", "real", "asset", "alt", "alpha", "ash", "auction", "audio", "band",
+        "bill", "bit", "bond", "check", "comp", "cook", "corn", "cube", "dual",
+        "era", "farm", "fold", "fort", "forth", "fox", "high", "index", "jam",
+        "key", "keep", "kernel", "lit", "loom", "mask", "math", "meme", "move",
+        "multi", "ocean", "omni", "perp", "pirate", "portal", "prime", "pro",
+        "quick", "rare", "re", "red", "safe", "sand", "sent", "sign", "sky",
+        "socks", "spell", "super", "swell", "syrup", "term", "time", "token",
+        "tone", "tree", "tread", "usual", "virtual", "cap", "beam", "blend",
+        "boba", "cow", "base", "based", "ai", "ens", "pond", "gods", "good",
+        "open", "link", "gas", "yield", "stake", "pool", "swap", "dex", "loop",
+    }
+)  # fmt: skip
+
+_PROXIMITY_BEFORE = re.compile(r"(?:^|\s)(on|in|via|across|through|from|using|into)\s+$", re.IGNORECASE)
+_STOCK_TICKER = re.compile(r"\((?:NASDAQ|NYSE|AMEX|OTC|TSX|LSE)\s*:", re.IGNORECASE)
+_CORPORATE_AFTER = re.compile(
+    r"^\s*(?:treasury|trust|etf|corp|inc|ltd|holdings|shares?|stock|miners?|company|firm)\b",
+    re.IGNORECASE,
+)
+
+
+def _asset_mentions(
+    title: str,
+    *,
+    symbol: str,
+    name: str,
+    address: str | None,
+) -> list[re.Match[str]]:
+    """Locate the asset in *title* under the strict AUD-996 rules.
+
+    - contract address: always counts;
+    - `$SYM` / `(SYM)`: always counts;
+    - full name: whole word, case-insensitive, unless the name is itself an
+      ordinary English word (`_COMMON_ENGLISH_NAME_WORDS`);
+    - bare symbol: whole word, not in `COMMON_WORD_SYMBOLS`; symbols of up to
+      3 chars must also match in their stored case (so "ape" / "one" in
+      lower case prose is not the token).
+    """
+    found: list[re.Match[str]] = []
+    if address:
+        m = re.search(re.escape(address), title, re.IGNORECASE)
+        if m:
+            found.append(m)
+    if symbol:
+        esc = re.escape(symbol)
+        for pat in (rf"\${esc}\b", rf"\({esc}\)"):
+            m = re.search(pat, title, re.IGNORECASE)
+            if m:
+                found.append(m)
+        if symbol.lower() not in COMMON_WORD_SYMBOLS:
+            flags = 0 if len(symbol) <= 3 else re.IGNORECASE
+            m = re.search(rf"\b{esc}\b", title, flags)
+            if m:
+                found.append(m)
+    if name and name.strip().lower() not in _COMMON_ENGLISH_NAME_WORDS:
+        m = re.search(rf"\b{re.escape(name)}\b", title, re.IGNORECASE)
+        if m:
+            found.append(m)
+    return found
+
+
+def _is_common_word_asset(symbol: str, name: str) -> bool:
+    return (
+        symbol.lower() in COMMON_WORD_SYMBOLS
+        or name.strip().lower() in _COMMON_ENGLISH_NAME_WORDS
+    )
+
+
+def _is_near_event(
+    title: str,
+    keyword_match: re.Match[str],
+    mentions: list[re.Match[str]],
+    category: str,
+) -> tuple[bool, str]:
+    """Decide whether the asset is the *subject* of the keyword's event.
+
+    Returns (ok, why_not). Proximity (AUD-735): a mention within
+    `_PROXIMITY_WINDOW` words of the keyword. On top (AUD-996):
+    - hack/exploit: a mention introduced by "on/in/via/across/..." is the
+      chain or instrument the incident happened on, not the victim
+      ("Maverick Protocol Hit by Exploit on Ethereum" is not an ETH hack);
+    - market move: the asset must precede the keyword (grammatical subject)
+      and not be a stock/corporate ("Bitmine ... Share Count Surges ...
+      Ethereum Treasury").
     """
     spans = [m.span() for m in _TOKEN_RE.finditer(title)]
     keyword_index = _token_index_at(spans, keyword_match.start())
-    found = False
-    for term in asset_terms:
-        if not term:
+    if category == "market_move" and _STOCK_TICKER.search(title):
+        return False, "headline is about a listed stock"
+    reason = "word gap exceeds proximity window"
+    for mention in mentions:
+        gap = abs(_token_index_at(spans, mention.start()) - keyword_index) - 1
+        if gap > _PROXIMITY_WINDOW:
             continue
-        asset_match = re.search(rf"\b{re.escape(term)}\b", title, re.IGNORECASE)
-        if asset_match is None:
+        if category == "hack_exploit" and _PROXIMITY_BEFORE.search(title[: mention.start()]):
+            reason = "asset named as the chain/venue, not the victim"
             continue
-        found = True
-        asset_index = _token_index_at(spans, asset_match.start())
-        gap = abs(asset_index - keyword_index) - 1
-        if gap <= _PROXIMITY_WINDOW:
-            return True
-    return not found
+        if category == "market_move":
+            if mention.start() > keyword_match.start():
+                reason = "asset is not the subject of the move"
+                continue
+            if _CORPORATE_AFTER.match(title[mention.end() :]):
+                reason = "asset names a company/treasury, not the token"
+                continue
+        return True, ""
+    return False, reason
 
 
 def classify_heuristic(
-    title: str, *, asset_symbol: str | None = None, asset_name: str | None = None
+    title: str,
+    *,
+    asset_symbol: str | None = None,
+    asset_name: str | None = None,
+    asset_address: str | None = None,
 ) -> HeuristicResult:
     """Classify a headline with the keyword lexicon above.
 
@@ -247,25 +347,45 @@ def classify_heuristic(
     the false-positive-averse default (AUD-583 acceptance criteria): a
     neutral headline must never create an alert.
 
-    When `asset_symbol`/`asset_name` are given, a keyword match is also
-    gated on `_is_near_event` (AUD-735): the asset must be the event's
-    grammatical subject, not merely named elsewhere in the headline as the
-    instrument it passed through or a beneficiary it names.
+    When `asset_symbol`/`asset_name` are given the asset must (a) be
+    genuinely mentioned (`_asset_mentions`, AUD-996) and (b) be the event's
+    subject (`_is_near_event`, AUD-735/AUD-996).
     """
+    gated = bool(asset_symbol or asset_name)
+    mentions: list[re.Match[str]] = []
+    if gated:
+        mentions = _asset_mentions(
+            title, symbol=asset_symbol or "", name=asset_name or "", address=asset_address
+        )
     for category, severity, keywords in _LEXICON:
         for keyword in keywords:
             match = re.search(rf"\b{re.escape(keyword)}\b", title, re.IGNORECASE)
             if match is None:
                 continue
-            if not _is_near_event(title, match, (asset_symbol or "", asset_name or "")):
-                return HeuristicResult(
-                    category=category,
-                    severity=None,
-                    reason=(
-                        f"heuristic: '{keyword}' matched but asset is not its "
-                        "subject (word gap exceeds proximity window)"
-                    ),
-                )
+            if gated and not mentions and not _is_common_word_asset(
+                asset_symbol or "", asset_name or ""
+            ):
+                # Lookup gap, not a homograph: the asset is distinctive yet
+                # not named (a curated project feed's own headline). The gate
+                # only narrows a match; fail open as before AUD-996.
+                pass
+            elif gated:
+                if not mentions:
+                    return HeuristicResult(
+                        category=category,
+                        severity=None,
+                        reason=(
+                            f"heuristic: '{keyword}' matched but the asset is not "
+                            "named (common-word symbol/name needs $SYM or address)"
+                        ),
+                    )
+                ok, why = _is_near_event(title, match, mentions, category)
+                if not ok:
+                    return HeuristicResult(
+                        category=category,
+                        severity=None,
+                        reason=f"heuristic: '{keyword}' matched but {why}",
+                    )
             return HeuristicResult(
                 category=category,
                 severity=severity,
@@ -286,6 +406,7 @@ class _PendingArticle:
     published_at: datetime
     asset_symbol: str = ""
     asset_name: str = ""
+    asset_address: str = ""
 
 
 async def _fetch_unanalyzed(session: AsyncSession) -> list[_PendingArticle]:
@@ -300,7 +421,7 @@ async def _fetch_unanalyzed(session: AsyncSession) -> list[_PendingArticle]:
     rows = await session.execute(
         sa.text(
             """
-            SELECT an.id, an.asset_id, an.title, an.published_at, a.symbol, a.name
+            SELECT an.id, an.asset_id, an.title, an.published_at, a.symbol, a.name, a.token_address
             FROM asset_news an
             JOIN asset a ON a.id = an.asset_id
             WHERE an.analyzed_at IS NULL
@@ -318,9 +439,29 @@ async def _fetch_unanalyzed(session: AsyncSession) -> list[_PendingArticle]:
             published_at=row[3],
             asset_symbol=row[4],
             asset_name=row[5],
+            asset_address=row[6],
         )
         for row in rows.fetchall()
     ]
+
+
+async def _held_values(session: AsyncSession) -> dict[uuid.UUID, Decimal | None]:
+    """Latest-snapshot USD value per asset (sum over wallets); NULL if unpriced."""
+    rows = await session.execute(
+        sa.text(
+            """
+            SELECT vl.asset_id, SUM(vl.value_usd)
+            FROM valuation_line vl
+            WHERE vl.snapshot_id = (
+                SELECT id FROM valuation_snapshot
+                WHERE published_at IS NOT NULL
+                ORDER BY published_at DESC LIMIT 1
+            )
+            GROUP BY vl.asset_id
+            """
+        )
+    )
+    return {row[0]: row[1] for row in rows.fetchall()}
 
 
 def _is_stale(published_at: datetime, *, now: datetime) -> bool:
@@ -434,15 +575,24 @@ async def handle_news_analyze(session: AsyncSession, run_id: uuid.UUID) -> None:
     created = 0
     suppressed = 0
     stale = 0
+    below_floor = 0
+    values = await _held_values(session)
     story_keys = await _recent_story_keys(session)
 
     for article in articles:
         result = classify_heuristic(
-            article.title, asset_symbol=article.asset_symbol, asset_name=article.asset_name
+            article.title,
+            asset_symbol=article.asset_symbol,
+            asset_name=article.asset_name,
+            asset_address=article.asset_address or None,
         )
         if result.severity is not None:
             if _is_stale(article.published_at, now=now):
                 stale += 1
+            elif (value := values.get(article.asset_id)) is not None and (
+                value < ALERT_VALUE_FLOOR_USD
+            ):
+                below_floor += 1
             else:
                 story_key = _story_key(article.title)
                 if story_key in story_keys or await _in_cooldown(
@@ -464,11 +614,12 @@ async def handle_news_analyze(session: AsyncSession, run_id: uuid.UUID) -> None:
     pruned = await _prune_old_alerts(session)
     await session.commit()
     logger.info(
-        "news_analyze run_id=%s scanned=%d created=%d suppressed=%d stale=%d pruned=%d",
+        "news_analyze run_id=%s scanned=%d created=%d suppressed=%d stale=%d below_floor=%d pruned=%d",
         run_id,
         len(articles),
         created,
         suppressed,
         stale,
+        below_floor,
         pruned,
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -228,6 +229,7 @@ class TestHandleNewsAnalyzeRecencyGate:
         monkeypatch.setattr(mod, "_fetch_unanalyzed", AsyncMock(return_value=[fresh, stale]))
         monkeypatch.setattr(mod, "_recent_story_keys", AsyncMock(return_value=set()))
         monkeypatch.setattr(mod, "_in_cooldown", AsyncMock(return_value=False))
+        monkeypatch.setattr(mod, "_held_values", AsyncMock(return_value={}))
         monkeypatch.setattr(mod, "_prune_old_alerts", AsyncMock(return_value=0))
         insert_alert = AsyncMock()
         monkeypatch.setattr(mod, "_insert_alert", insert_alert)
@@ -242,3 +244,107 @@ class TestHandleNewsAnalyzeRecencyGate:
 
         marked_ids = {call.args[1] for call in mark_analyzed.await_args_list}
         assert marked_ids == {fresh.id, stale.id}
+
+
+ETH_ADDR = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+
+class TestAud996Heuristic:
+    """Regression tests from the AUD-988 QA misses."""
+
+    def test_common_word_symbol_needs_dollar_form(self) -> None:
+        r = classify_heuristic(
+            "Apps that make fake nudes of real people are now banned across the EU",
+            asset_symbol="ASSET",
+            asset_name="REAL",
+        )
+        assert r.severity is None
+
+    def test_common_word_symbol_with_cashtag_still_alerts(self) -> None:
+        r = classify_heuristic(
+            "$ASSET team sued by regulator", asset_symbol="ASSET", asset_name="REAL"
+        )
+        assert r.severity == "warning"
+
+    def test_contract_address_counts_for_common_word(self) -> None:
+        addr = "0x99e980265bf36516c442be982df1772a6ccb3233"
+        r = classify_heuristic(
+            f"Token {addr} sued by regulator",
+            asset_symbol="ASSET",
+            asset_name="REAL",
+            asset_address=addr,
+        )
+        assert r.severity == "warning"
+
+    def test_other_protocol_exploit_on_ethereum_is_not_eth_hack(self) -> None:
+        r = classify_heuristic(
+            "Maverick Protocol Hit by Suspected $180K Exploit on Ethereum and BNB Chain - CoinGape",
+            asset_symbol="ETH",
+            asset_name="Ethereum",
+            asset_address=ETH_ADDR,
+        )
+        assert r.severity is None
+
+    def test_eth_itself_exploited_still_alerts(self) -> None:
+        r = classify_heuristic(
+            "Ethereum exploited in critical client bug", asset_symbol="ETH", asset_name="Ethereum"
+        )
+        assert r.severity == "critical"
+
+    def test_company_share_count_surge_is_not_eth_market_move(self) -> None:
+        r = classify_heuristic(
+            "Bitmine Immersion Technologies (NASDAQ: BMNR) Faces Investor Scrutiny As Share "
+            "Count Surges 164% Amid Ethereum Treasury Pivot - Foreign Policy Journal",
+            asset_symbol="ETH",
+            asset_name="Ethereum",
+        )
+        assert r.severity is None
+
+    def test_asset_after_keyword_is_not_market_move_subject(self) -> None:
+        r = classify_heuristic(
+            "Miner Share Count Surges Amid Ethereum Pivot",
+            asset_symbol="ETH",
+            asset_name="Ethereum",
+        )
+        assert r.severity is None
+
+    def test_real_market_move_still_alerts(self) -> None:
+        r = classify_heuristic(
+            "Ethereum price plunges 12% overnight", asset_symbol="ETH", asset_name="Ethereum"
+        )
+        assert r.severity == "warning"
+
+    def test_apecoin_exploit_classifies(self) -> None:
+        r = classify_heuristic(
+            "ApeCoin Exploit Moves 13.8% of APE Supply", asset_symbol="APE", asset_name="ApeCoin"
+        )
+        assert r.severity == "critical"
+
+
+class TestValueFloor:
+    @pytest.mark.parametrize(
+        ("value", "alerts"),
+        [(Decimal("0.04"), 0), (Decimal("49.99"), 0), (Decimal("50"), 1), (None, 1)],
+    )
+    async def test_floor(self, monkeypatch: pytest.MonkeyPatch, value: Decimal | None, alerts: int) -> None:
+        asset_id = uuid.uuid4()
+        art = mod._PendingArticle(
+            id=uuid.uuid4(),
+            asset_id=asset_id,
+            title="ApeCoin Exploit Moves 13.8% of APE Supply",
+            published_at=datetime.now(UTC),
+            asset_symbol="APE",
+            asset_name="ApeCoin",
+        )
+        monkeypatch.setattr(mod, "_fetch_unanalyzed", AsyncMock(return_value=[art]))
+        monkeypatch.setattr(mod, "_recent_story_keys", AsyncMock(return_value=set()))
+        monkeypatch.setattr(mod, "_in_cooldown", AsyncMock(return_value=False))
+        monkeypatch.setattr(mod, "_held_values", AsyncMock(return_value={asset_id: value} if value is not None else {asset_id: None}))
+        monkeypatch.setattr(mod, "_prune_old_alerts", AsyncMock(return_value=0))
+        insert_alert = AsyncMock()
+        monkeypatch.setattr(mod, "_insert_alert", insert_alert)
+        mark = AsyncMock()
+        monkeypatch.setattr(mod, "_mark_analyzed", mark)
+        await mod.handle_news_analyze(AsyncMock(), uuid.uuid4())
+        assert insert_alert.await_count == alerts
+        mark.assert_awaited_once()
