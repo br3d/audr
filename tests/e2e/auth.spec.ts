@@ -21,7 +21,7 @@ test.describe('Initial setup', () => {
 
   test('setup rejects mismatched passwords', async ({ page }) => {
     await page.goto(APP_URL)
-    await page.getByLabel('Password').fill('correct-horse-battery-staple')
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery-staple')
     await page.getByLabel('Confirm password').fill('wrong-passphrase')
     await page.getByRole('button', { name: /set up/i }).click()
     await expect(page.getByRole('alert')).toContainText(/do not match/i)
@@ -29,7 +29,7 @@ test.describe('Initial setup', () => {
 
   test('setup rejects a password shorter than 12 characters', async ({ page }) => {
     await page.goto(APP_URL)
-    await page.getByLabel('Password').fill('short')
+    await page.getByLabel('Password', { exact: true }).fill('short')
     await page.getByLabel('Confirm password').fill('short')
     await page.getByRole('button', { name: /set up/i }).click()
     await expect(page.getByRole('alert')).toContainText(/at least 12/i)
@@ -38,15 +38,13 @@ test.describe('Initial setup', () => {
   test('successful setup creates owner and shows sign-in page', async ({ page }) => {
     await page.goto(APP_URL)
     const password = 'correct-horse-battery-staple-42'
-    await page.getByLabel('Password').fill(password)
+    await page.getByLabel('Password', { exact: true }).fill(password)
     await page.getByLabel('Confirm password').fill(password)
     await page.getByRole('button', { name: /set up/i }).click()
-    // After setup the app should either auto-sign-in or redirect to sign-in
-    await expect(
-      page.getByRole('heading', { name: /sign in/i }).or(
-        page.getByRole('heading', { name: /holdings/i }),
-      ),
-    ).toBeVisible({ timeout: 5000 })
+    // Setup signs the owner in immediately and lands on the dashboard.
+    await expect(page.getByRole('heading', { name: /overview/i })).toBeVisible({
+      timeout: 5000,
+    })
   })
 
   test('setup page is unavailable once an owner exists', async ({ page }) => {
@@ -63,7 +61,7 @@ test.describe('Initial setup', () => {
 test.describe('Sign in', () => {
   test('sign-in shows generic error on wrong password', async ({ page }) => {
     await page.goto(APP_URL)
-    await page.getByLabel('Password').fill('definitely-wrong-password-99')
+    await page.getByLabel('Password', { exact: true }).fill('definitely-wrong-password-99')
     await page.getByRole('button', { name: /sign in/i }).click()
     await expect(page.getByRole('alert')).toBeVisible()
     // Must not expose whether account exists or reveal internal details
@@ -74,7 +72,7 @@ test.describe('Sign in', () => {
 
   test('supports password paste', async ({ page }) => {
     await page.goto(APP_URL)
-    const input = page.getByLabel('Password')
+    const input = page.getByLabel('Password', { exact: true })
     await input.focus()
     // Verify the field accepts programmatic setting (paste equivalent)
     await input.fill('correct-horse-battery-staple-42')
@@ -83,9 +81,9 @@ test.describe('Sign in', () => {
 
   test('successful sign-in reaches holdings page', async ({ page }) => {
     await page.goto(APP_URL)
-    await page.getByLabel('Password').fill('correct-horse-battery-staple-42')
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery-staple-42')
     await page.getByRole('button', { name: /sign in/i }).click()
-    await expect(page.getByRole('heading', { name: /holdings/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /overview|holdings/i })).toBeVisible({
       timeout: 5000,
     })
   })
@@ -105,7 +103,7 @@ test.describe('CSRF enforcement', () => {
 
   test('sign-in includes CSRF header on subsequent mutations', async ({ page }) => {
     await page.goto(APP_URL)
-    await page.getByLabel('Password').fill('correct-horse-battery-staple-42')
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery-staple-42')
 
     const [response] = await Promise.all([
       page.waitForResponse((r) => r.url().includes('/auth/login')),
@@ -139,9 +137,9 @@ test.describe('Session expiry', () => {
   test('expired session redirects to sign-in', async ({ page }) => {
     // Sign in first
     await page.goto(APP_URL)
-    await page.getByLabel('Password').fill('correct-horse-battery-staple-42')
+    await page.getByLabel('Password', { exact: true }).fill('correct-horse-battery-staple-42')
     await page.getByRole('button', { name: /sign in/i }).click()
-    await expect(page.getByRole('heading', { name: /holdings/i })).toBeVisible({
+    await expect(page.getByRole('heading', { name: /overview|holdings/i })).toBeVisible({
       timeout: 5000,
     })
 

@@ -42,15 +42,18 @@ async function ensureSignedIn(page: Page): Promise<void> {
     await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD)
     await page.getByLabel('Confirm password').fill(OWNER_PASSWORD)
     await page.getByRole('button', { name: /set up/i }).click()
-    await page.waitForSelector('[role="navigation"]', { timeout: 5000 })
+    await page.waitForSelector('[role="navigation"]', { state: 'attached', timeout: 5000 })
   } else if (/sign in/i.test(text)) {
     await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD)
     await page.getByRole('button', { name: /sign in/i }).click()
-    await page.waitForSelector('[role="navigation"]', { timeout: 5000 })
+    await page.waitForSelector('[role="navigation"]', { state: 'attached', timeout: 5000 })
   }
 }
 
 async function goToPage(page: Page, label: string): Promise<void> {
+  // At phone width the sidebar is an off-canvas drawer behind the topbar menu button (AUD-972).
+  const openNav = page.getByRole('button', { name: 'Open navigation' })
+  if (await openNav.isVisible()) await openNav.click()
   await page.getByRole('button', { name: label, exact: true }).click()
 }
 
@@ -94,7 +97,19 @@ const MOCK_ALLOCATION_PORTFOLIO = {
     },
   ],
   allocations: [
-    { asset_id: 'asset-a11y-eth', symbol: 'ETH', value_usd: '12345.67', percentage: '100.00' },
+    {
+      asset_id: 'asset-a11y-eth',
+      symbol: 'ETH',
+      name: 'Ether',
+      value_usd: '12345.67',
+      percentage: '100.00',
+      quantity: '1',
+      price_usd: '12345.67',
+      price_change_24h_pct: null,
+      wallet_count: 1,
+      read_status: 'ok',
+      included: true,
+    },
   ],
   stale_contribution_usd: null,
   request_id: 'req-a11y-1',
@@ -113,7 +128,7 @@ const MOCK_HISTORY_ENTRIES = [
     snapshot_id: 'hist-a11y-1',
     snapshotted_at: '2026-01-13T00:00:00Z',
     total_value_usd: '11000.00',
-    quality: 'ok' as const,
+    quality: 'complete' as const,
     included_wallet_count: 1,
     included_asset_count: 1,
     has_gap: false,
@@ -124,7 +139,7 @@ const MOCK_HISTORY_ENTRIES = [
     snapshot_id: 'hist-a11y-2',
     snapshotted_at: '2026-01-14T00:00:00Z',
     total_value_usd: '11800.00',
-    quality: 'ok' as const,
+    quality: 'complete' as const,
     included_wallet_count: 1,
     included_asset_count: 1,
     has_gap: false,
@@ -135,7 +150,7 @@ const MOCK_HISTORY_ENTRIES = [
     snapshot_id: 'hist-a11y-3',
     snapshotted_at: '2026-01-15T00:00:00Z',
     total_value_usd: '12345.67',
-    quality: 'ok' as const,
+    quality: 'complete' as const,
     included_wallet_count: 1,
     included_asset_count: 1,
     has_gap: false,
@@ -150,7 +165,13 @@ async function mockHistory(page: Page, entries: typeof MOCK_HISTORY_ENTRIES): Pr
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ period, entries, next_cursor: null }),
+      body: JSON.stringify({
+        period,
+        items: entries,
+        next_cursor: null,
+        request_id: 'req-a11y-history',
+        generated_at: '2026-01-15T00:00:00Z',
+      }),
     })
   })
 }
@@ -214,16 +235,17 @@ test.describe('Keyboard navigation — all journeys', () => {
     await mockHistory(page, MOCK_HISTORY_ENTRIES)
     await ensureSignedIn(page)
 
-    const historyNav = page.getByRole('button', { name: 'History', exact: true })
-    await historyNav.focus()
-    await expect(historyNav).toBeFocused()
+    // History lives on the dashboard since AUD-455, so the nav hop is Wallets and back.
+    const walletsNav = page.getByRole('button', { name: 'Wallets', exact: true })
+    await walletsNav.focus()
+    await expect(walletsNav).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { name: /^history$/i })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /^wallets$/i })).toBeVisible()
 
     const dashboardNav = page.getByRole('button', { name: 'Dashboard', exact: true })
     await dashboardNav.focus()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { name: /overview/i, level: 2 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /overview/i, level: 1 })).toBeVisible()
 
     const weekButton = page
       .getByRole('group', { name: /history range/i })
@@ -239,13 +261,8 @@ test.describe('Keyboard navigation — all journeys', () => {
     await mockHistory(page, MOCK_HISTORY_ENTRIES)
     await ensureSignedIn(page)
 
-    const historyNav = page.getByRole('button', { name: 'History', exact: true })
-    await historyNav.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { name: /^history$/i })).toBeVisible()
-
-    const rangeGroup = page.getByRole('group', { name: /range/i })
-    const dayTab = rangeGroup.getByRole('button', { name: '24h', exact: true })
+    const rangeGroup = page.getByRole('group', { name: /history range/i })
+    const dayTab = rangeGroup.getByRole('button', { name: '1D', exact: true })
     await dayTab.focus()
     await expect(dayTab).toBeFocused()
     await page.keyboard.press('Enter')
@@ -288,7 +305,7 @@ test.describe('Text alternatives for charts', () => {
 
     const table = page.getByRole('table', { name: /asset allocation/i })
     await expect(table).toBeVisible()
-    await expect(table.getByRole('cell', { name: 'ETH' })).toBeVisible()
+    await expect(table.getByRole('cell', { name: /ETH/ }).first()).toBeVisible()
   })
 
   test('valuation: no priced holdings → explanatory note, never a fabricated chart', async ({
@@ -307,12 +324,11 @@ test.describe('Text alternatives for charts', () => {
   }) => {
     await mockHistory(page, MOCK_HISTORY_ENTRIES)
     await ensureSignedIn(page)
-    await goToPage(page, 'History')
 
     const chart = page.getByRole('img', { name: /portfolio value history chart/i })
     await expect(chart).toBeVisible()
 
-    const summary = page.locator('details summary')
+    const summary = page.locator('summary', { hasText: /accessible data table/i })
     await summary.focus()
     await page.keyboard.press('Enter')
     const table = page.getByRole('table', { name: /portfolio value history/i })
@@ -325,10 +341,10 @@ test.describe('Text alternatives for charts', () => {
   }) => {
     await mockHistory(page, [])
     await ensureSignedIn(page)
-    await goToPage(page, 'History')
 
+    // With no points the dashboard drops the history card instead of drawing an empty chart.
     await expect(page.getByRole('img', { name: /portfolio value history chart/i })).not.toBeVisible()
-    await expect(page.getByText(/no history data available/i)).toBeVisible()
+    await expect(page.getByRole('region', { name: /portfolio value history/i })).toHaveCount(0)
   })
 })
 
@@ -350,11 +366,12 @@ test.describe('English-only content — all journeys', () => {
     assertEnglishOnly(await page.locator('main').innerText(), 'the Dashboard page')
   })
 
-  test('history journey page is English-only', async ({ page }) => {
+  test('history journey (dashboard history card) is English-only', async ({ page }) => {
     await mockHistory(page, MOCK_HISTORY_ENTRIES)
     await ensureSignedIn(page)
-    await goToPage(page, 'History')
-    assertEnglishOnly(await page.locator('main').innerText(), 'the History page')
+    const section = page.getByRole('region', { name: /portfolio value history/i })
+    await expect(section).toBeVisible()
+    assertEnglishOnly(await section.innerText(), 'the dashboard history card')
   })
 
   test('operations journey pages (Schedules, Status, Account & Data) are English-only', async ({
@@ -402,15 +419,19 @@ for (const viewport of VIEWPORTS) {
       await mockPortfolio(page, MOCK_ALLOCATION_PORTFOLIO)
       await mockHistory(page, MOCK_HISTORY_ENTRIES)
       await ensureSignedIn(page)
-      await expect(page.getByRole('heading', { name: /overview/i, level: 2 })).toBeVisible()
-      await expect(page.getByRole('table', { name: /asset allocation/i })).toBeVisible()
+      await expect(page.getByRole('heading', { name: /overview/i, level: 1 })).toBeVisible()
+      // Desktop renders the allocation as a table; phones get the same rows as a list.
+      await expect(
+        viewport.width < 700
+          ? page.getByRole('list', { name: /asset allocation/i })
+          : page.getByRole('table', { name: /asset allocation/i }),
+      ).toBeVisible()
     })
 
     test('history journey renders the chart or its empty state', async ({ page }) => {
       await mockHistory(page, MOCK_HISTORY_ENTRIES)
       await ensureSignedIn(page)
-      await goToPage(page, 'History')
-      await expect(page.getByRole('heading', { name: /^history$/i })).toBeVisible()
+      await expect(page.getByRole('region', { name: /portfolio value history/i })).toBeVisible()
       await expect(page.getByRole('img', { name: /portfolio value history chart/i })).toBeVisible()
     })
 

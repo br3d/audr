@@ -18,27 +18,33 @@ async function signIn(page: Page): Promise<void> {
   const heading = page.getByRole('heading')
   const text = await heading.textContent()
   if (text && /set up/i.test(text)) {
-    await page.getByLabel('Password').first().fill(OWNER_PASSWORD)
+    await page.getByLabel('Password', { exact: true }).first().fill(OWNER_PASSWORD)
     const confirm = page.getByLabel('Confirm password')
     if (await confirm.isVisible()) {
       await confirm.fill(OWNER_PASSWORD)
     }
     await page.getByRole('button', { name: /set up/i }).click()
-    await page.waitForSelector('[role="navigation"]', { timeout: 5000 })
+    await page.waitForSelector('[role="navigation"]', { state: 'attached', timeout: 5000 })
   } else if (text && /sign in/i.test(text)) {
-    await page.getByLabel('Password').fill(OWNER_PASSWORD)
+    await page.getByLabel('Password', { exact: true }).fill(OWNER_PASSWORD)
     await page.getByRole('button', { name: /sign in/i }).click()
-    await page.waitForSelector('[role="navigation"]', { timeout: 5000 })
+    await page.waitForSelector('[role="navigation"]', { state: 'attached', timeout: 5000 })
   }
 }
 
 async function navigateTo(page: Page, label: string): Promise<void> {
+  // At phone width the sidebar is an off-canvas drawer behind the topbar menu button (AUD-972).
+  const openNav = page.getByRole('button', { name: 'Open navigation' })
+  if (await openNav.isVisible()) await openNav.click()
   await page.getByRole('button', { name: label }).click()
 }
 
 async function expectFocusable(locator: Locator): Promise<void> {
-  await locator.focus()
-  await expect(locator).toBeFocused()
+  // Retry as a unit: a background refetch can re-render the control between focus() and the assertion.
+  await expect(async () => {
+    await locator.focus()
+    await expect(locator).toBeFocused({ timeout: 1000 })
+  }).toPass({ timeout: 5000 })
 }
 
 const VIEWPORTS = [
@@ -96,6 +102,8 @@ for (const viewport of VIEWPORTS) {
       await signIn(page)
       await navigateTo(page, 'Schedules')
       const checkboxes = page.getByRole('checkbox')
+      // Wait for the settings to load: the toggles render disabled (unfocusable) until then.
+      await expect(checkboxes.first()).toBeEnabled({ timeout: 10000 })
       const count = await checkboxes.count()
       expect(count).toBeGreaterThan(0)
       for (let i = 0; i < count; i++) {
@@ -161,12 +169,15 @@ for (const viewport of VIEWPORTS) {
     test('shows last attempt field for jobs', async ({ page }) => {
       await signIn(page)
       await navigateTo(page, 'Status')
-      // Job history section should have last attempt visible or say no jobs
+      // Job history shows the Started/Finished columns of the job table, or says no jobs have run
       const jobsSection = page.getByRole('region', { name: /job history/i })
       await expect(jobsSection).toBeVisible()
-      const hasJobs = await page.getByText(/last attempt/i).isVisible()
-      const noJobs = await page.getByText(/no jobs have run/i).isVisible()
-      expect(hasJobs || noJobs).toBe(true)
+      // The list loads asynchronously: wait for either rows or the empty state.
+      await expect(
+        jobsSection
+          .getByRole('columnheader', { name: /started/i })
+          .or(jobsSection.getByText(/no jobs have run/i)),
+      ).toBeVisible({ timeout: 10000 })
     })
 
     test('shows manual trigger buttons', async ({ page }) => {

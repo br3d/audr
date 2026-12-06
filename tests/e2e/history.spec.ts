@@ -1,312 +1,229 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 
 /**
- * E2E browser journeys for US3 history UI.
+ * E2E browser journeys for portfolio history.
  *
- * Requirements:
- * - A running backend with a pre-created owner account.
- * - A running frontend dev server with /api proxy.
- * - The backend history endpoint (AUD-253) does not need real data for most tests;
- *   the UI must handle empty responses gracefully.
+ * AUD-455 removed the standalone History page: the chart, the range switcher
+ * and the data-quality notices now live on the dashboard ("Overview"), in the
+ * "Portfolio value history" card. That card renders only when the history API
+ * returns at least one point, so every case here stubs `/api/v1/history` with a
+ * fixed response instead of depending on seeded data (AUD-987).
  *
- * These tests are written to fail until the backend history route (AUD-253)
- * and the frontend history UI (AUD-254) are fully wired up.
+ * Requires a running backend with an owner account (or an empty database — the
+ * helper performs first-run setup) and the SPA served on APP_URL.
  */
 
 const APP_URL = process.env.APP_URL ?? 'http://localhost:5173'
 const OWNER_PASSWORD = process.env.OWNER_PASSWORD ?? 'correct-horse-battery-staple-42'
 
-async function signIn(page: import('@playwright/test').Page) {
+type Point = {
+  snapshot_id: string | null
+  snapshotted_at: string
+  total_value_usd: string | null
+  quality: 'complete' | 'partial' | 'stale' | 'gaps' | 'unknown'
+  included_wallet_count: number
+  included_asset_count: number
+  has_gap: boolean
+  is_canonical: boolean
+  is_gap_marker: boolean
+}
+
+function point(day: number, over: Partial<Point> = {}): Point {
+  return {
+    snapshot_id: `snap-${day}`,
+    snapshotted_at: `2026-01-${String(day).padStart(2, '0')}T00:00:00Z`,
+    total_value_usd: `${5000 + day * 10}.00`,
+    quality: 'complete',
+    included_wallet_count: 1,
+    included_asset_count: 1,
+    has_gap: false,
+    is_canonical: true,
+    is_gap_marker: false,
+    ...over,
+  }
+}
+
+const CLEAN_POINTS: Point[] = [point(10), point(11), point(12)]
+
+async function stubHistory(page: Page, items: Point[]): Promise<{ urls: string[] }> {
+  const seen = { urls: [] as string[] }
+  await page.route('**/api/v1/history*', async (route) => {
+    seen.urls.push(route.request().url())
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        period: '30d',
+        items,
+        next_cursor: null,
+        request_id: 'e2e',
+        generated_at: '2026-01-15T00:00:00Z',
+      }),
+    })
+  })
+  return seen
+}
+
+async function signIn(page: Page) {
   await page.goto(APP_URL)
-  const passwordField = page.getByLabel('Password')
+  const passwordField = page.getByLabel('Password', { exact: true })
   await passwordField.waitFor()
   await passwordField.fill(OWNER_PASSWORD)
-  await page.getByRole('button', { name: /sign in/i }).click()
-  await expect(
-    page.getByRole('heading', { name: /dashboard|holdings/i }),
-  ).toBeVisible({ timeout: 5000 })
+  // First run: setup asks to confirm and signs the owner straight in.
+  const confirm = page.getByLabel('Confirm password')
+  if (await confirm.isVisible()) {
+    await confirm.fill(OWNER_PASSWORD)
+    await page.getByRole('button', { name: /set up/i }).click()
+  } else {
+    await page.getByRole('button', { name: /sign in/i }).click()
+  }
+  await expect(page.getByRole('heading', { name: /overview/i })).toBeVisible({ timeout: 10000 })
 }
 
-async function navigateToHistory(page: import('@playwright/test').Page) {
+async function openDashboardHistory(page: Page, items: Point[] = CLEAN_POINTS) {
+  const seen = await stubHistory(page, items)
   await signIn(page)
-  await page.getByRole('button', { name: /history/i }).click()
-  await expect(page.getByRole('heading', { name: /portfolio history/i })).toBeVisible({
-    timeout: 5000,
-  })
+  const section = page.getByRole('region', { name: /portfolio value history/i })
+  await expect(section).toBeVisible({ timeout: 10000 })
+  return { section, seen }
 }
 
-test.describe('History page — navigation', () => {
-  test('History tab is present in navigation', async ({ page }) => {
+const RANGES = ['1D', '1W', '1M', '3M', '1Y', 'All']
+
+test.describe('Dashboard history — range switcher', () => {
+  test('range switcher offers 1D, 1W, 1M, 3M, 1Y and All', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    const group = section.getByRole('group', { name: /history range/i })
+    for (const label of RANGES) {
+      await expect(group.getByRole('button', { name: label, exact: true })).toBeVisible()
+    }
+  })
+
+  test('default selected range is 1M (30d)', async ({ page }) => {
+    const { section, seen } = await openDashboardHistory(page)
+    await expect(section.getByRole('button', { name: '1M', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(seen.urls.some((u) => new URL(u).searchParams.get('period') === '30d')).toBe(true)
+  })
+
+  for (const [label, period] of [
+    ['1D', '24h'],
+    ['1W', '7d'],
+    ['3M', '90d'],
+    ['1Y', '1y'],
+    ['All', 'all'],
+  ] as const) {
+    test(`selecting ${label} updates pressed state and requests period=${period}`, async ({
+      page,
+    }) => {
+      const { section, seen } = await openDashboardHistory(page)
+      const btn = section.getByRole('button', { name: label, exact: true })
+      await btn.click()
+      await expect(btn).toHaveAttribute('aria-pressed', 'true')
+      await expect(section.getByRole('button', { name: '1M', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      )
+      await expect
+        .poll(() => seen.urls.some((u) => new URL(u).searchParams.get('period') === period))
+        .toBe(true)
+    })
+  }
+
+  test('range buttons are keyboard focusable', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    const btn = section.getByRole('button', { name: '1W', exact: true })
+    await btn.focus()
+    await expect(btn).toBeFocused()
+  })
+})
+
+test.describe('Dashboard history — no PnL terminology', () => {
+  for (const word of ['profit', 'loss', 'pnl']) {
+    test(`history card does not contain "${word}"`, async ({ page }) => {
+      const { section } = await openDashboardHistory(page)
+      const text = (await section.textContent()) ?? ''
+      expect(text.toLowerCase()).not.toContain(word)
+    })
+  }
+})
+
+test.describe('Dashboard history — chart and accessible table', () => {
+  test('renders the chart image for a non-empty response', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    await expect(section.getByRole('img', { name: /portfolio value history chart/i })).toBeVisible()
+  })
+
+  test('accessible data table is available behind the details toggle', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    const details = section.locator('details')
+    await expect(details).toBeVisible()
+    await details.locator('summary').click()
+    await expect(section.getByRole('table', { name: /portfolio value history/i })).toBeVisible()
+  })
+
+  test('empty response hides the history card instead of drawing a fabricated chart', async ({
+    page,
+  }) => {
+    await stubHistory(page, [])
     await signIn(page)
-    await expect(page.getByRole('button', { name: /history/i })).toBeVisible()
-  })
-
-  test('clicking History tab shows Portfolio History heading', async ({ page }) => {
-    await navigateToHistory(page)
+    await expect(page.getByRole('region', { name: /portfolio value history/i })).toHaveCount(0)
+    await expect(page.getByRole('img', { name: /portfolio value history chart/i })).toHaveCount(0)
   })
 })
 
-test.describe('History page — range selector', () => {
-  test('range selector contains all six options: 24h, 7d, 30d, 90d, 1 year, all time', async ({
-    page,
-  }) => {
-    await navigateToHistory(page)
-    const fieldset = page.getByRole('group', { name: /range/i })
-    await expect(fieldset.getByRole('button', { name: '24h' })).toBeVisible()
-    await expect(fieldset.getByRole('button', { name: '7d' })).toBeVisible()
-    await expect(fieldset.getByRole('button', { name: '30d' })).toBeVisible()
-    await expect(fieldset.getByRole('button', { name: '90d' })).toBeVisible()
-    await expect(fieldset.getByRole('button', { name: '1 year' })).toBeVisible()
-    await expect(fieldset.getByRole('button', { name: 'All time' })).toBeVisible()
+test.describe('Dashboard history — data quality notices', () => {
+  test('gaps, stale, incomplete and invalidated points are explained', async ({ page }) => {
+    const { section } = await openDashboardHistory(page, [
+      point(10),
+      point(11, { total_value_usd: null, is_gap_marker: true, quality: 'gaps' }),
+      point(12, { quality: 'stale' }),
+      point(13, { quality: 'partial' }),
+      point(14, { is_canonical: false }),
+    ])
+    // The explanations live behind the warning badge in the card header.
+    await section.getByRole('button', { name: /chart data quality/i }).focus() // focus opens the popover; click would toggle it shut
+    const text = ((await section.textContent()) ?? '').toLowerCase()
+    expect(text).toContain('gaps')
+    expect(text).toContain('stale')
+    expect(text).toContain('incomplete')
+    expect(text).toContain('invalidated')
+    expect(text).not.toContain('profit')
+    expect(text).not.toContain('loss')
   })
 
-  test('default selected range is 7 days', async ({ page }) => {
-    await navigateToHistory(page)
-    const btn7d = page.getByRole('button', { name: '7d' })
-    await expect(btn7d).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('selecting 24h range updates pressed state', async ({ page }) => {
-    await navigateToHistory(page)
-    const btn24h = page.getByRole('button', { name: '24h' })
-    await btn24h.click()
-    await expect(btn24h).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('selecting 30d range updates pressed state', async ({ page }) => {
-    await navigateToHistory(page)
-    const btn30d = page.getByRole('button', { name: '30d' })
-    await btn30d.click()
-    await expect(btn30d).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('selecting 90d range updates pressed state and requests data', async ({ page }) => {
-    await navigateToHistory(page)
-    const btn90d = page.getByRole('button', { name: '90d' })
-    await btn90d.click()
-    await expect(btn90d).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('selecting 1 year range updates pressed state and requests data', async ({ page }) => {
-    await navigateToHistory(page)
-    const btn1y = page.getByRole('button', { name: '1 year' })
-    await btn1y.click()
-    await expect(btn1y).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('selecting all time range updates pressed state', async ({ page }) => {
-    await navigateToHistory(page)
-    const btnAll = page.getByRole('button', { name: 'All time' })
-    await btnAll.click()
-    await expect(btnAll).toHaveAttribute('aria-pressed', 'true')
-  })
-
-  test('range selector is keyboard navigable', async ({ page }) => {
-    await navigateToHistory(page)
-    const btn24h = page.getByRole('button', { name: '24h' })
-    // Tab to the first range button and use arrow keys
-    await btn24h.focus()
-    await expect(btn24h).toBeFocused()
-  })
-})
-
-test.describe('History page — no PnL terminology', () => {
-  test('page does not contain "profit" anywhere', async ({ page }) => {
-    await navigateToHistory(page)
-    // Wait for data or empty state to settle
-    await page.waitForTimeout(1000)
-    const bodyText = await page.locator('main').textContent()
-    expect(bodyText?.toLowerCase()).not.toContain('profit')
-  })
-
-  test('page does not contain "loss" anywhere', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1000)
-    const bodyText = await page.locator('main').textContent()
-    expect(bodyText?.toLowerCase()).not.toContain('loss')
-  })
-
-  test('page does not contain "pnl" anywhere', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1000)
-    const bodyText = await page.locator('main').textContent()
-    expect(bodyText?.toLowerCase()).not.toContain('pnl')
-  })
-
-  test('page does not contain "gain" anywhere', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1000)
-    const bodyText = await page.locator('main').textContent()
-    expect(bodyText?.toLowerCase()).not.toContain('gain')
-  })
-})
-
-test.describe('History page — chart and accessible table', () => {
-  test('shows chart container or empty state — never blank', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    const hasChart = await page
-      .getByRole('img', { name: /portfolio value history chart/i })
-      .isVisible()
-    const hasEmptyNote = await page.getByText(/no history data/i).isVisible()
-    expect(hasChart || hasEmptyNote).toBe(true)
-  })
-
-  test('accessible data table is present when chart is shown', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    const hasChart = await page
-      .getByRole('img', { name: /portfolio value history chart/i })
-      .isVisible()
-    if (hasChart) {
-      // The accessible table lives inside a <details> element
-      const details = page.locator('details')
-      await expect(details).toBeVisible()
-      // Open the details to expose the table
-      await details.locator('summary').click()
-      const table = page.getByRole('table', { name: /portfolio value history/i })
-      await expect(table).toBeVisible()
-    }
-  })
-
-  test('history section is labeled', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    const section = page.getByRole('region', { name: /history chart/i })
-    if (await section.isVisible()) {
-      await expect(section).toBeVisible()
-    }
-  })
-})
-
-test.describe('History page — gap handling', () => {
-  test('gap explanation note is shown when data contains gaps', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    // If gap markers exist in the table, the explanation note must also be present
-    const gapMarkers = page.getByTestId('gap-marker')
-    const count = await gapMarkers.count()
-    if (count > 0) {
-      await expect(page.getByText(/gap/i).first()).toBeVisible()
-    }
-  })
-})
-
-test.describe('History page — invalidation handling', () => {
-  test('invalidation explanation note is shown when data contains non-canonical points', async ({
-    page,
-  }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    // If invalidated markers exist in the table, the explanation note must also be present
-    const invalidatedMarkers = page.getByTestId('invalidated-marker')
-    const count = await invalidatedMarkers.count()
-    if (count > 0) {
-      await expect(page.getByText(/invalidated/i).first()).toBeVisible()
-    }
-  })
-})
-
-test.describe('History page — data quality notices', () => {
-  test('stale notice uses "stale" wording, not PnL terms', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    const staleNotice = page.getByRole('note').filter({ hasText: /stale/i })
-    if ((await staleNotice.count()) > 0) {
-      const text = await staleNotice.first().textContent()
-      expect(text?.toLowerCase()).not.toContain('profit')
-      expect(text?.toLowerCase()).not.toContain('loss')
-    }
-  })
-
-  test('incomplete notice uses "incomplete" wording, not PnL terms', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    const incompleteNotice = page.getByRole('note').filter({ hasText: /incomplete/i })
-    if ((await incompleteNotice.count()) > 0) {
-      const text = await incompleteNotice.first().textContent()
-      expect(text?.toLowerCase()).not.toContain('profit')
-      expect(text?.toLowerCase()).not.toContain('loss')
-    }
+  test('clean data shows no quality notices', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    await expect(section.getByText(/marked stale|marked incomplete|invalidated/i)).toHaveCount(0)
   })
 })
 
 test.describe('History API contract', () => {
-  test('frontend sends ?period= (not ?range=) and renders without crashing on entries response', async ({ page }) => {
-    let capturedUrl: string | null = null
-
-    // Intercept the history API call so we can assert the query param name
-    // and return a well-formed response without requiring a running backend.
-    await page.route('**/api/v1/history*', async (route) => {
-      capturedUrl = route.request().url()
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          period: '7d',
-          entries: [
-            {
-              snapshot_id: 'abc-1',
-              snapshotted_at: '2026-01-15T00:00:00Z',
-              total_value_usd: '5000.00',
-              quality: 'ok',
-              included_wallet_count: 1,
-              included_asset_count: 1,
-              has_gap: false,
-              is_canonical: true,
-              is_gap_marker: false,
-            },
-          ],
-          next_cursor: null,
-        }),
-      })
-    })
-
-    await navigateToHistory(page)
-
-    // Verify the request used `period=`, not `range=`
-    expect(capturedUrl).not.toBeNull()
-    const url = new URL(capturedUrl!)
+  test('frontend sends ?period= (not ?range=) and renders the entries', async ({ page }) => {
+    const { section, seen } = await openDashboardHistory(page)
+    expect(seen.urls.length).toBeGreaterThan(0)
+    const url = new URL(seen.urls[0])
     expect(url.searchParams.has('period')).toBe(true)
     expect(url.searchParams.has('range')).toBe(false)
-
-    // Verify the page rendered the data without throwing (chart or table visible)
-    const hasChart = await page
-      .getByRole('img', { name: /portfolio value history chart/i })
-      .isVisible()
-    const hasTable = await page.getByRole('table', { name: /portfolio value history/i })
-      .isVisible().catch(() => false)
-    expect(hasChart || hasTable).toBe(true)
+    await expect(section.getByRole('img', { name: /portfolio value history chart/i })).toBeVisible()
   })
 })
 
-test.describe('History page — mobile viewport', () => {
+test.describe('Dashboard history — mobile viewport', () => {
   test.use({ viewport: { width: 390, height: 844 } })
 
-  test('page renders correctly at mobile width', async ({ page }) => {
-    await navigateToHistory(page)
-    await expect(page.getByRole('heading', { name: /portfolio history/i })).toBeVisible()
+  test('range switcher is visible and usable on mobile', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    const btn = section.getByRole('button', { name: '1W', exact: true })
+    await expect(btn).toBeVisible()
+    await btn.click()
+    await expect(btn).toHaveAttribute('aria-pressed', 'true')
   })
 
-  test('range selector is visible and usable on mobile', async ({ page }) => {
-    await navigateToHistory(page)
-    const fieldset = page.getByRole('group', { name: /range/i })
-    await expect(fieldset).toBeVisible()
-    await fieldset.getByRole('button', { name: '30d' }).click()
-    await expect(fieldset.getByRole('button', { name: '30d' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-  })
-
-  test('chart or empty state is visible on mobile', async ({ page }) => {
-    await navigateToHistory(page)
-    await page.waitForTimeout(1500)
-    const hasChart = await page
-      .getByRole('img', { name: /portfolio value history chart/i })
-      .isVisible()
-    const hasEmptyNote = await page.getByText(/no history data/i).isVisible()
-    const hasLoading = await page.getByText(/loading history/i).isVisible()
-    expect(hasChart || hasEmptyNote || hasLoading).toBe(true)
+  test('chart is visible on mobile', async ({ page }) => {
+    const { section } = await openDashboardHistory(page)
+    await expect(section.getByRole('img', { name: /portfolio value history chart/i })).toBeVisible()
   })
 })

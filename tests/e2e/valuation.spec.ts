@@ -18,20 +18,32 @@ const OWNER_PASSWORD = process.env.OWNER_PASSWORD ?? 'correct-horse-battery-stap
 
 async function signIn(page: import('@playwright/test').Page) {
   await page.goto(APP_URL)
-  const passwordField = page.getByLabel('Password')
+  const passwordField = page.getByLabel('Password', { exact: true })
   await passwordField.waitFor()
   await passwordField.fill(OWNER_PASSWORD)
   await page.getByRole('button', { name: /sign in/i }).click()
   await expect(
-    page.getByRole('heading', { name: /dashboard|holdings/i }),
+    page.getByRole('heading', { name: /overview|dashboard|holdings/i }),
   ).toBeVisible({ timeout: 5000 })
+}
+
+// The quote card is collapsed behind "Change quote provider" and the default
+// provider needs no key, so the API-key field only exists once a keyed provider
+// is picked from the list.
+async function openKeyedQuoteForm(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: /connections/i }).click()
+  await page.getByRole('button', { name: /change quote provider/i }).click()
+  const select = page.getByLabel('Provider', { exact: true })
+  const keyed = select.locator('option', { hasText: /API key required/i }).first()
+  await select.selectOption({ label: (await keyed.textContent()) ?? '' })
 }
 
 test.describe('Dashboard page', () => {
   test('dashboard tab is present and navigates to Dashboard heading', async ({ page }) => {
     await signIn(page)
     await page.getByRole('button', { name: /dashboard/i }).click()
-    await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible()
+    // The Folio redesign titles the dashboard page "Overview" (nav label stays "Dashboard").
+    await expect(page.getByRole('heading', { name: /overview/i })).toBeVisible()
   })
 
   test('shows portfolio total or "unavailable" note — never fabricated data', async ({
@@ -40,12 +52,15 @@ test.describe('Dashboard page', () => {
     await signIn(page)
     await page.getByRole('button', { name: /dashboard/i }).click()
     // Must show either a dollar amount or an explicit "unavailable" note
-    const hasTotal = await page
-      .getByText(/portfolio total/i)
-      .or(page.getByText(/portfolio subtotal/i))
-      .isVisible()
-    const hasUnavailable = await page.getByText(/unavailable/i).isVisible()
+    // The hero ("Portfolio total" region) shows a USD figure, or an em dash with
+    // "No priced holdings yet" — never a fabricated zero.
+    const hero = page.getByRole('region', { name: /portfolio total/i })
+    await expect(hero).toBeVisible()
+    const text = (await hero.textContent()) ?? ''
+    const hasTotal = /\$\s?[\d,]+/.test(text)
+    const hasUnavailable = /no priced holdings/i.test(text)
     expect(hasTotal || hasUnavailable).toBe(true)
+    if (hasUnavailable) expect(text).not.toMatch(/\$\s?0(\.0+)?\b/)
   })
 
   test('allocation section is absent when there are no priced holdings', async ({
@@ -109,14 +124,14 @@ test.describe('Connections page — quote provider', () => {
 
   test('saving empty provider name shows validation error', async ({ page }) => {
     await signIn(page)
-    await page.getByRole('button', { name: /connections/i }).click()
+    await openKeyedQuoteForm(page)
     await page.getByRole('button', { name: /save quote provider/i }).click()
-    await expect(page.getByRole('alert')).toContainText(/required/i)
+    await expect(page.getByRole('alert')).toContainText(/requires an api key/i)
   })
 
   test('API key field is a password input (not visible in DOM)', async ({ page }) => {
     await signIn(page)
-    await page.getByRole('button', { name: /connections/i }).click()
+    await openKeyedQuoteForm(page)
     const apiKeyInput = page.getByLabel(/api key/i)
     await expect(apiKeyInput).toHaveAttribute('type', 'password')
   })
@@ -130,7 +145,9 @@ test.describe('Connections page — quote provider', () => {
     const sectionText = await section.textContent()
     // The quotes disclosure must clarify it sees contract addresses, not wallet addresses
     expect(sectionText?.toLowerCase()).toContain('contract')
-    expect(sectionText?.toLowerCase()).not.toContain('wallet address')
+    // The disclosure may *deny* receiving wallet addresses, but must never claim to receive them.
+    expect(sectionText?.toLowerCase()).toContain('does not receive your wallet addresses')
+    expect(sectionText?.toLowerCase()).not.toMatch(/receives[^.]*wallet address/)
   })
 })
 
