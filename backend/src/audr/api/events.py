@@ -72,6 +72,8 @@ class OnchainEventResponse(BaseModel):
     # Raw uint256 as decimal string — never float
     raw_amount: str
     indexed_at: str
+    # Block timestamp; NULL when unknown (never substituted with indexed_at).
+    block_time: str | None = None
     # Everything below is additive enrichment (AUD-522) so the UI can render
     # a human-readable line instead of a hash + raw integer. NULL wherever
     # the underlying fact is unknown (e.g. token not in our `asset` catalog,
@@ -167,7 +169,7 @@ async def get_events(
                    oe.raw_amount, oe.indexed_at,
                    a.id AS asset_id, a.symbol, a.name AS token_name,
                    COALESCE(a.decimals_override, a.decimals) AS decimals,
-                   qo.price_usd::text AS price_usd
+                   qo.price_usd::text AS price_usd, oe.block_time
             FROM onchain_event oe
             LEFT JOIN asset a ON a.token_address = lower(oe.token_address)
             LEFT JOIN (
@@ -239,6 +241,7 @@ async def get_events(
                 counterparty_address=str(row[7]) if row[7] is not None else None,
                 raw_amount=str(row[8]),
                 indexed_at=row[9].isoformat(),
+                block_time=row[15].isoformat() if row[15] is not None else None,
                 asset_id=str(row[10]) if row[10] is not None else None,
                 symbol=str(row[11]) if row[11] is not None else None,
                 token_name=str(row[12]) if row[12] is not None else None,

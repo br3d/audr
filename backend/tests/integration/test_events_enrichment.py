@@ -81,6 +81,7 @@ async def _seed_transfer(
     block_number: int,
     log_index: int = 0,
     event_type: str = "transfer_in",
+    block_time: str | None = None,
 ) -> None:
     async with db_session_factory() as session:
         async with session.begin():
@@ -89,10 +90,10 @@ async def _seed_transfer(
                     """
                     INSERT INTO onchain_event
                       (wallet_id, tx_hash, block_number, log_index, event_type,
-                       token_address, counterparty_address, raw_amount)
+                       token_address, counterparty_address, raw_amount, block_time)
                     VALUES
                       (:wallet_id, :tx_hash, :block_number, :log_index, :event_type,
-                       :token_address, :counterparty, :amount)
+                       :token_address, :counterparty, :amount, CAST(:block_time AS timestamptz))
                     """
                 ),
                 {
@@ -104,6 +105,7 @@ async def _seed_transfer(
                     "token_address": token_address,
                     "counterparty": counterparty,
                     "amount": str(amount),
+                    "block_time": block_time,
                 },
             )
 
@@ -303,3 +305,27 @@ async def test_events_page_issues_constant_query_count_regardless_of_row_count(
     assert query_count == five_row_count, (
         f"query count grew with row count: {five_row_count} -> {query_count}"
     )
+
+
+async def test_block_time_exposed_when_known_and_null_when_not(
+    seeded_client,
+    buterin_wallet,
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    client, _csrf = seeded_client
+    for block, bt in ((200, "2026-05-01T12:00:00+00:00"), (100, None)):
+        await _seed_transfer(
+            db_session_factory,
+            wallet_id=buterin_wallet["id"],
+            token_address=WETH_ADDRESS,
+            counterparty=None,
+            amount=1,
+            block_number=block,
+            block_time=bt,
+        )
+
+    r = await client.get("/api/v1/events")
+    assert r.status_code == 200
+    rows = r.json()["events"]
+    assert rows[0]["block_time"].startswith("2026-05-01T12:00:00")
+    assert rows[1]["block_time"] is None

@@ -272,3 +272,29 @@ def _make_log(**kwargs: str) -> LogEntry:
     }
     defaults.update(kwargs)
     return LogEntry(**defaults)
+
+
+@pytest.mark.unit
+class TestBlockTime:
+    async def test_block_time_is_stored(self) -> None:
+        from datetime import UTC, datetime
+
+        session = _make_session_mock()
+        wallet_address = "0x" + "11" * 20
+        log = _make_log(
+            topics=[
+                APPROVAL_TOPIC,
+                _pad_address_topic(wallet_address),
+                _pad_address_topic("0x" + "22" * 20),
+            ],
+            data=hex(1),
+        )
+        bt = datetime(2026, 5, 1, tzinfo=UTC)
+        await _insert_event(
+            session,
+            log=log,
+            wallet_id=_WALLET_ID,
+            wallet_address=wallet_address,
+            block_time=bt,
+        )
+        assert session.execute.call_args.args[1]["block_time"] == bt

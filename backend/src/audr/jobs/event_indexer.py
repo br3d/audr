@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -234,6 +235,16 @@ async def _index_wallet(
                 await session.flush()
             return inserted, chunks_used
 
+        # Best-effort block timestamps, one RPC call per distinct block. A
+        # failure leaves block_time NULL (unknown) rather than failing the chunk.
+        block_times: dict[int, datetime | None] = {}
+        for blk in sorted({lg.block_number for lg in [*out_logs, *in_logs, *approval_logs]}):
+            try:
+                block_times[blk] = await reader.get_block_time(blk)
+            except (RpcError, MalformedResponseError):
+                logger.warning("event_indexer block time unavailable block=%d", blk)
+                block_times[blk] = None
+
         seen: set[tuple[str, int]] = set()
         for log in [*out_logs, *in_logs, *approval_logs]:
             key = (log.tx_hash.lower(), log.log_index)
@@ -247,6 +258,7 @@ async def _index_wallet(
                     log=log,
                     wallet_id=wallet_id,
                     wallet_address=wallet_address,
+                    block_time=block_times.get(log.block_number),
                 )
                 inserted += n
             except Exception:
@@ -283,6 +295,7 @@ async def _insert_event(
     log: LogEntry,
     wallet_id: uuid.UUID,
     wallet_address: str,
+    block_time: datetime | None = None,
 ) -> int:
     """Insert one event row; return 1 if inserted, 0 if duplicate."""
     if len(log.topics) < 3:
@@ -343,10 +356,10 @@ async def _insert_event(
             """
             INSERT INTO onchain_event
               (wallet_id, tx_hash, block_number, log_index, event_type,
-               token_address, counterparty_address, raw_amount)
+               token_address, counterparty_address, raw_amount, block_time)
             VALUES
               (:wallet_id, :tx_hash, :block_number, :log_index, :event_type,
-               :token_address, :counterparty_address, :raw_amount)
+               :token_address, :counterparty_address, :raw_amount, :block_time)
             ON CONFLICT (tx_hash, log_index) DO NOTHING
             """
         ),
@@ -359,6 +372,7 @@ async def _insert_event(
             "token_address": log.address,
             "counterparty_address": counterparty_addr,
             "raw_amount": str(amount),
+            "block_time": block_time,
         },
     )
     return result.rowcount

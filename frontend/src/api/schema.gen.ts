@@ -2189,6 +2189,8 @@ export interface components {
             asset_id?: string | null;
             /** Block Number */
             block_number: number;
+            /** Block Time */
+            block_time?: string | null;
             /** Counterparty Address */
             counterparty_address: string | null;
             /** Decimals */

@@ -2612,6 +2612,17 @@
             "title": "Block Number",
             "type": "integer"
           },
+          "block_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Block Time"
+          },
           "counterparty_address": {
             "anyOf": [
               {
