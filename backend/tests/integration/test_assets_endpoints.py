@@ -513,3 +513,48 @@ async def test_patch_asset_requires_csrf(
         json={"excluded": True},
     )
     assert r.status_code in (401, 403)
+
+
+@pytest.mark.integration
+async def test_list_assets_held_and_excluded_filters_agree(
+    http_client: httpx.AsyncClient,
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """AUD-989: held is computed once (CTE); filters, flag and excluded_count agree.
+
+    Two wallets: asset A drained on one but still held on the other (held),
+    asset B drained everywhere (not held), asset C held and excluded.
+    """
+    await _setup_and_get_csrf(http_client)
+    w1 = await _insert_wallet(db_session_factory, "0x" + "1" * 40)
+    w2 = await _insert_wallet(db_session_factory, "0x" + "2" * 40)
+    a = await _insert_asset(db_session_factory, _CONTRACT_A, "AAA")
+    b = await _insert_asset(db_session_factory, _CONTRACT_B, "BBB")
+    c = await _insert_asset(db_session_factory, _CONTRACT_C, "CCC", excluded=True)
+    base = datetime(2025, 6, 1, tzinfo=UTC)
+    later = base + timedelta(hours=1)
+    await _insert_balance_observation(db_session_factory, w1, a, raw_amount=5, observed_at=base)
+    await _insert_balance_observation(
+        db_session_factory, w1, a, raw_amount=0, block_number=2, observed_at=later
+    )
+    await _insert_balance_observation(db_session_factory, w2, a, raw_amount=7, observed_at=base)
+    await _insert_balance_observation(db_session_factory, w1, b, raw_amount=5, observed_at=base)
+    await _insert_balance_observation(
+        db_session_factory, w1, b, raw_amount=0, block_number=2, observed_at=later
+    )
+    await _insert_balance_observation(db_session_factory, w2, c, raw_amount=9, observed_at=base)
+
+    async def symbols(**params: str) -> tuple[set[str], dict]:
+        body = (await http_client.get(_ASSETS_URL, params=params)).json()
+        return {i["symbol"] for i in body["items"]}, body
+
+    held_syms, _ = await symbols(held="true")
+    assert held_syms == {"AAA", "CCC"}
+    held_visible, body = await symbols(held="true", excluded="false")
+    assert held_visible == {"AAA"}
+    assert body["excluded_count"] == 1
+    held_excl, _ = await symbols(held="true", excluded="true")
+    assert held_excl == {"CCC"}
+    not_held, body = await symbols(held="false")
+    assert not_held == {"BBB"}
+    assert body["excluded_count"] == 0

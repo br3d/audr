@@ -48,22 +48,32 @@ _SOURCE_TO_KIND: dict[str, str] = {
 # observation counts. Deliberately independent of `asset.excluded`, so an
 # excluded-but-held asset is still reachable via held=true&excluded=true.
 #
-# DISTINCT ON (wallet_id), ordered by (wallet_id, observed_at DESC), picks the
-# latest row per wallet for this asset; the ix_balance_observation_asset_wallet
-# index (asset_id, wallet_id, observed_at DESC) added in 0019 serves exactly
-# that scan without touching other assets' history.
-_HELD_EXISTS_SQL = """
-    EXISTS(
-        SELECT 1
-        FROM (
-            SELECT DISTINCT ON (bo.wallet_id) bo.raw_amount
-            FROM balance_observation bo
-            WHERE bo.asset_id = a.id
-            ORDER BY bo.wallet_id, bo.observed_at DESC
-        ) latest
-        WHERE latest.raw_amount > 0
+# Computed once per request as a CTE (not per-row, not 3x): for each
+# (asset, wallet) a LATERAL ... ORDER BY observed_at DESC LIMIT 1 is a single
+# index probe on ix_balance_observation_asset_wallet (asset_id, wallet_id,
+# observed_at DESC) from 0019. The previous DISTINCT ON form bitmap-scanned
+# every observation of each asset (75 s on staging, AUD-989).
+_HELD_CTE_TMPL = """
+    WITH held_ids AS MATERIALIZED (
+        SELECT a0.id
+        FROM asset a0
+        WHERE {scope}EXISTS (
+            SELECT 1
+            FROM wallet w0
+            CROSS JOIN LATERAL (
+                SELECT bo.raw_amount
+                FROM balance_observation bo
+                WHERE bo.asset_id = a0.id AND bo.wallet_id = w0.id
+                ORDER BY bo.observed_at DESC
+                LIMIT 1
+            ) latest
+            WHERE latest.raw_amount > 0
+        )
     )
 """
+_HELD_CTE = _HELD_CTE_TMPL.format(scope="")
+_HELD_CTE_ONE = _HELD_CTE_TMPL.format(scope="a0.id = :id AND ")
+_HELD_EXPR = "(a.id IN (SELECT id FROM held_ids))"
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +176,7 @@ async def _get_asset_by_id(db: AsyncSession, asset_id: uuid.UUID) -> dict | None
     result = await db.execute(
         sa.text(
             f"""
+            {_HELD_CTE_ONE}
             SELECT
                 a.id, a.token_address, a.symbol, a.name, a.decimals,
                 a.source, a.excluded, a.decimals_override, a.created_at,
@@ -174,10 +185,10 @@ async def _get_asset_by_id(db: AsyncSession, asset_id: uuid.UUID) -> dict | None
                     WHERE r.asset_id = a.id
                       AND (r.symbol != a.symbol OR r.decimals != a.decimals)
                 ) AS has_conflict,
-                {_HELD_EXISTS_SQL} AS held
+                {_HELD_EXPR} AS held
             FROM asset a
             WHERE a.id = :id
-            """  # noqa: S608 -- _HELD_EXISTS_SQL is a fixed vocabulary of ":param" fragments; values are bound, never interpolated
+            """  # noqa: S608 -- _HELD_EXPR is a fixed vocabulary of ":param" fragments; values are bound, never interpolated
         ),
         {"id": str(asset_id)},
     )
@@ -216,7 +227,7 @@ async def list_assets(
         params["excluded"] = excluded
 
     if held is not None:
-        conditions.append(f"{_HELD_EXISTS_SQL} = :held")
+        conditions.append(f"{_HELD_EXPR} = :held")
         params["held"] = held
 
     if cursor:
@@ -228,6 +239,7 @@ async def list_assets(
     result = await db.execute(
         sa.text(
             f"""
+            {_HELD_CTE}
             SELECT
                 a.id, a.token_address, a.symbol, a.name, a.decimals,
                 a.source, a.excluded, a.decimals_override, a.created_at,
@@ -236,12 +248,12 @@ async def list_assets(
                     WHERE r.asset_id = a.id
                       AND (r.symbol != a.symbol OR r.decimals != a.decimals)
                 ) AS has_conflict,
-                {_HELD_EXISTS_SQL} AS held
+                {_HELD_EXPR} AS held
             FROM asset a
             {where_clause}
             ORDER BY a.id
             LIMIT :limit
-            """  # noqa: S608 -- where_clause and _HELD_EXISTS_SQL are fixed vocabulary of ":param" fragments; values are bound, never interpolated
+            """  # noqa: S608 -- where_clause and _HELD_EXPR are fixed vocabulary of ":param" fragments; values are bound, never interpolated
         ),
         params,
     )
@@ -258,11 +270,12 @@ async def list_assets(
     count_conditions = ["a.excluded"]
     count_params: dict = {}
     if held is not None:
-        count_conditions.append(f"{_HELD_EXISTS_SQL} = :held")
+        count_conditions.append(f"{_HELD_EXPR} = :held")
         count_params["held"] = held
     excluded_count_result = await db.execute(
         sa.text(
             f"""
+            {_HELD_CTE if held is not None else ""}
             SELECT COUNT(*) FROM asset a
             WHERE {" AND ".join(count_conditions)}
             """  # noqa: S608 -- count_conditions is a fixed vocabulary of ":param" fragments; values are bound, never interpolated
