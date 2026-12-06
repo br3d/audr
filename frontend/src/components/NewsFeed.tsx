@@ -16,6 +16,7 @@ export interface NewsFeedAsset {
   asset_id: string
   symbol: string
   percentage: string
+  value_usd?: string | null
 }
 
 interface AssetNewsCardProps {

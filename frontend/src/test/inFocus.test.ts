@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { AlertItem, AllocationItem, Allowance } from '../api/client'
 import {
+  DUST_FLOOR_USD,
   MARKET_MOVE_THRESHOLD_PCT,
   allowanceSignals,
   marketMoveSignals,
@@ -124,5 +125,26 @@ describe('orderSignals', () => {
       'move:eth',
       expect.stringMatching(/^allowance:/),
     ])
+  })
+})
+
+describe('AUD-995 dust floor and ranking', () => {
+  const big = (id: string, value: string, chg: string) =>
+    alloc({ asset_id: id, symbol: id, value_usd: value, price_change_24h_pct: chg })
+
+  it('drops moves under $50 by default; exactly $50 stays', () => {
+    expect(DUST_FLOOR_USD).toBe(50)
+    const s = marketMoveSignals([big('a', '49.99', '30'), big('b', '50', '30')])
+    expect(s.map((x) => x.key)).toEqual(['move:b'])
+  })
+
+  it('includeSmall reveals sub-$50 signals', () => {
+    const s = marketMoveSignals([big('a', '0.72', '30'), big('b', '500', '12')], { includeSmall: true })
+    expect(s.map((x) => x.key)).toEqual(['move:b', 'move:a'])
+  })
+
+  it('ranks by dollar impact, not percent', () => {
+    const s = marketMoveSignals([big('pepe', '60', '80'), big('eth', '3300', '11')])
+    expect(s.map((x) => x.key)).toEqual(['move:eth', 'move:pepe'])
   })
 })

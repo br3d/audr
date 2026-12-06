@@ -4,6 +4,8 @@ import type { AssetNewsItem } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import type { MainPage } from './Layout'
 import type { NewsFeedAsset } from './NewsFeed'
+import { isDust } from '../portfolio/inFocus'
+import { useShowSmall } from '../portfolio/useInFocusSignals'
 import { useNewsRead } from '../news/useNewsRead'
 
 const COMPACT_NEWS_LIMIT = 3
@@ -31,7 +33,9 @@ interface Props {
  * endpoint, so this fetches the newest few per asset and merges client-side;
  * replace with a single call if the API grows one.
  */
-export default function MyAssetsNewsPanel({ assets, setPage }: Props) {
+export default function MyAssetsNewsPanel({ assets: allAssets, setPage }: Props) {
+  const [showSmall] = useShowSmall()
+  const assets = showSmall ? allAssets : allAssets.filter((a) => a.value_usd === undefined || !isDust({ value_usd: a.value_usd }))
   const results = useQueries({
     queries: assets.map((a) => ({
       queryKey: queryKeys.assetNewsLatest(a.asset_id),

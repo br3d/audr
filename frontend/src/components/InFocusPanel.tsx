@@ -5,7 +5,7 @@ import { queryKeys } from '../api/queryKeys'
 import type { MainPage } from './Layout'
 import { IN_FOCUS_MAX_ITEMS, categoryLabel } from '../portfolio/inFocus'
 import type { InFocusSignal } from '../portfolio/inFocus'
-import { useInFocusSignals } from '../portfolio/useInFocusSignals'
+import { useInFocusSignals, useShowSmall } from '../portfolio/useInFocusSignals'
 
 interface Props {
   allocations: AllocationItem[]
@@ -22,6 +22,7 @@ interface Props {
 export default function InFocusPanel({ allocations, setPage, showAll = false }: Props) {
   const queryClient = useQueryClient()
   const { signals, failed } = useInFocusSignals(allocations)
+  const [showSmall, setShowSmall] = useShowSmall()
 
   const markRead = useMutation({
     mutationFn: (id: string) => markAlertRead(id),
@@ -84,6 +85,11 @@ export default function InFocusPanel({ allocations, setPage, showAll = false }: 
           +{hidden} more
         </button>
       )}
+
+      <label className="infocus-small text-secondary">
+        <input type="checkbox" checked={showSmall} onChange={(e) => setShowSmall(e.target.checked)} /> Show small
+        positions (under $50)
+      </label>
 
       {failed.length > 0 && (
         <p role="note" className="text-muted infocus-partial">
