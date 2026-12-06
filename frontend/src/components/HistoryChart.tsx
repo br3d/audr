@@ -232,7 +232,11 @@ export default function HistoryChart({ points, period = '30d', firstPriced = [] 
           </span>
         )}
         {markers.length > 0 && (
-          <ul className="history-chart-legend-gap" data-testid="first-priced-notes">
+          <ul
+            className="history-chart-legend-gap"
+            data-testid="first-priced-notes"
+            style={{ listStyle: 'none', margin: 0, padding: 0 }}
+          >
             {markers.map((m) => (
               <li key={`${m.x}-${m.label}`}>
                 <span aria-hidden="true" style={{ color: '#e08a00' }}>
