@@ -61,6 +61,12 @@ export function splitAllocations(items: AllocationItem[]): {
 }
 
 /** Unpriced rows carry no USD contribution; the spoiler summary treats them as zero. */
+/** Shares under 0.01% would round to a misleading "0.00%" — show a floor instead. Zero stays 0. */
+export function formatPct(pct: string): string {
+  const d = new Decimal(pct)
+  return d.greaterThan(0) && d.lessThan('0.01') ? '<0.01%' : `${pct}%`
+}
+
 function sum(items: AllocationItem[], key: 'value_usd' | 'percentage'): string {
   return items
     .reduce((acc, i) => acc.plus(i[key] !== null ? new Decimal(i[key]!) : 0), new Decimal(0))
@@ -153,7 +159,7 @@ function AllocationRow({
           <span className="text-muted">—</span>
         ) : (
           <span className="allocation-pct" aria-label={`${item.percentage} percent`}>
-            {item.percentage}%
+            {formatPct(item.percentage)}
           </span>
         )}
       </td>
@@ -297,7 +303,7 @@ function MobileAllocationRow({
             </div>
             <div>
               <dt>Share</dt>
-              <dd>{isUnpriced ? '—' : `${item.percentage}%`}</dd>
+              <dd>{isUnpriced ? '—' : formatPct(item.percentage)}</dd>
             </div>
             <div>
               <dt>Status</dt>
@@ -559,7 +565,7 @@ export default function AllocationList({ items, onToggleExclude }: Props) {
           </span>
           <span className="allocation-spoiler-meta">
             <MoneyValue value={sum(hidden, 'value_usd')} />
-            <span className="allocation-spoiler-pct">{sum(hidden, 'percentage')}%</span>
+            <span className="allocation-spoiler-pct">{formatPct(sum(hidden, 'percentage'))}</span>
           </span>
         </button>
       )}

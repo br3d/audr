@@ -156,12 +156,14 @@ function NewsAnalysisCard() {
   })
 
   // Only used to render the "enabled but no key configured" warning — the
-  // Anthropic key itself is managed on the Connections page.
+  // LLM key itself is managed on the Connections page.
   const { data: integrations } = useQuery({
     queryKey: queryKeys.integrations(),
     queryFn: fetchIntegrations,
   })
-  const llmConfigured = integrations?.items.some((i) => i.kind === 'llm' && i.configured) ?? false
+  const llmEntry = integrations?.items.find((i) => i.kind === 'llm')
+  const llmConfigured = llmEntry?.configured ?? false
+  const llmName = llmConfigured ? (llmEntry?.host_label ?? llmEntry?.provider ?? null) : null
 
   const [draft, setDraft] = useState<NewsAnalysisDraft | null>(null)
   const current: NewsAnalysisDraft | null =
@@ -230,8 +232,8 @@ function NewsAnalysisCard() {
       </div>
 
       <p className="muted-text mt-8">
-        When on, each incoming news article is scored for significance by Anthropic (an external, third-party
-        provider) before it is cached. Articles scoring below the threshold are not saved. Off by default, and
+        When on, each incoming news article is scored for significance by {llmName ? <strong>{llmName}</strong> : 'your configured LLM provider'} (an
+        external, third-party provider) before it is cached. Articles scoring below the threshold are not saved. Off by default, and
         off behaves exactly like today — nothing changes in how news is ingested or shown.
       </p>
 
@@ -261,7 +263,7 @@ function NewsAnalysisCard() {
 
           {!llmConfigured && (
             <p role="alert" className="alert alert-warning">
-              Smart analysis is on, but no Anthropic key is configured yet — every article will be ingested
+              Smart analysis is on, but no LLM provider is configured yet — every article will be ingested
               unanalyzed (same as off) until you add one on the Connections page.
             </p>
           )}

@@ -20,6 +20,20 @@ function validationFailureMessage(err: unknown): string {
   return err instanceof ApiError ? `Validation failed: ${err.message}` : 'Validation failed.'
 }
 
+/** Relative for recent checks, calendar date beyond a week — "OK" is a snapshot, not a live probe. */
+export function formatCheckedAt(iso: string, now: Date = new Date()): string {
+  const t = new Date(iso)
+  if (Number.isNaN(t.getTime())) return iso
+  const mins = Math.floor((now.getTime() - t.getTime()) / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days} d ago`
+  return t.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
 function healthBadge(status: IntegrationEntry['health']['status']) {
   switch (status) {
     case 'ok':
@@ -48,6 +62,11 @@ function SourceSummary({ entry, fallback }: { entry: IntegrationEntry | null; fa
       <span className="text-secondary fw-500">In use: {source}</span>
       {entry?.using_default !== false && <span className="badge badge-neutral">Default</span>}
       {entry?.configured && healthBadge(entry.health.status)}
+      {entry?.configured && entry.health.last_checked_at && (
+        <span className="text-muted" title={entry.health.last_checked_at}>
+          last checked {formatCheckedAt(entry.health.last_checked_at)}
+        </span>
+      )}
       {entry?.health.error_message && <span className="text-danger">{entry.health.error_message}</span>}
     </div>
   )

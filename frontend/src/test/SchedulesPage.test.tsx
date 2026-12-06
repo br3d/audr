@@ -102,7 +102,7 @@ describe('SchedulesPage — smart news analysis card (AUD-659)', () => {
     const checkbox = container.querySelector('#news-analysis-enabled') as HTMLInputElement
     expect(checkbox.checked).toBe(false)
     expect(container.querySelector('#news-analysis-threshold')).toBeNull()
-    expect(container.textContent).not.toMatch(/no anthropic key is configured/i)
+    expect(container.textContent).not.toMatch(/no LLM provider is configured/i)
   })
 
   it('reveals the importance threshold slider once enabled', async () => {
@@ -127,7 +127,7 @@ describe('SchedulesPage — smart news analysis card (AUD-659)', () => {
     ;({ container, root } = mountPage())
     await vi.waitFor(() => expect(container.querySelector('#news-analysis-enabled')).toBeTruthy())
 
-    expect(container.textContent).toMatch(/no anthropic key is configured/i)
+    expect(container.textContent).toMatch(/no LLM provider is configured/i)
   })
 
   it('does not warn when enabled and a key is configured', async () => {
@@ -137,7 +137,7 @@ describe('SchedulesPage — smart news analysis card (AUD-659)', () => {
     ;({ container, root } = mountPage())
     await vi.waitFor(() => expect(container.querySelector('#news-analysis-enabled')).toBeTruthy())
 
-    expect(container.textContent).not.toMatch(/no anthropic key is configured/i)
+    expect(container.textContent).not.toMatch(/no LLM provider is configured/i)
   })
 
   it('saves the toggle and threshold together, revision-checked', async () => {

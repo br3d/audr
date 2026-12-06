@@ -35,7 +35,6 @@ export default function EventRow({ event, walletLabel }: Props) {
           ) : (
             <span
               className={`event-amount ${isIncome ? 'text-success' : 'text-danger'}`}
-              title="Valued at the latest known price — not the price at the time of this event."
             >
               {isIncome ? '+' : '−'}
               <MoneyValue value={event.value_usd} />
@@ -43,7 +42,13 @@ export default function EventRow({ event, walletLabel }: Props) {
           )}
         </div>
         <div className="event-subtitle">
-          {walletLabel} · {eventQuantityLabel(event)} · indexed {formatIndexedAt(event.indexed_at)}
+          {walletLabel} · {eventQuantityLabel(event)} ·{' '}
+          {event.block_time
+            ? formatIndexedAt(event.block_time)
+            : `indexed ${formatIndexedAt(event.indexed_at)}`}
+          {event.value_usd !== null && (
+            <span className="text-muted"> · valued at today’s price, not at the time of the event</span>
+          )}
         </div>
       </div>
     </li>
