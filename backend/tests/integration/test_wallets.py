@@ -710,12 +710,19 @@ async def test_wallet_list_reports_discovery_coverage(
     """AUD-990: coverage is None before any discovery run, then reflects the latest run."""
     csrf = await _setup_and_get_csrf(http_client)
     wid = (await _add_wallet(http_client, csrf)).json()["id"]
+    # Adding a wallet queues its first-scan discovery (AUD-1004), so a brand-new
+    # address already reads as "running" rather than "never searched".
+    items = (await http_client.get(_WALLETS_URL)).json()["items"]
+    assert items[0]["coverage"]["status"] == "running"
+
+    async with db_session_factory() as session:
+        async with session.begin():
+            await session.execute(text("DELETE FROM job_run WHERE kind = 'discovery'"))
     items = (await http_client.get(_WALLETS_URL)).json()["items"]
     assert items[0]["coverage"] is None
 
     async with db_session_factory() as session:
         async with session.begin():
-            await session.execute(text("DELETE FROM job_run WHERE kind = 'discovery'"))
             await session.execute(
                 text(
                     "INSERT INTO job_run (id, kind, status, created_at, completed_at)"

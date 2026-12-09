@@ -1,7 +1,15 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Decimal } from 'decimal.js'
-import { fetchPortfolio, fetchHistory, fetchFirstPriced, fetchEvents, patchAsset } from '../api/client'
+import {
+  fetchPortfolio,
+  fetchHistory,
+  fetchFirstPriced,
+  fetchEvents,
+  fetchJobs,
+  fetchWallets,
+  patchAsset,
+} from '../api/client'
 import type { AllocationItem, HistoryPeriod, PortfolioQuality, HistoryPoint } from '../api/client'
 import type { MainPage } from '../components/Layout'
 import { applyExclusionOverrides, pruneSettledOverrides } from '../portfolio/exclusions'
@@ -10,6 +18,7 @@ import { queryKeys, invalidatePortfolioGroup } from '../api/queryKeys'
 import { errorMessage } from '../api/errorMessage'
 import MoneyValue from '../components/MoneyValue'
 import { formatQuoteAge } from '../portfolio/quoteAge'
+import { firstRunState } from '../portfolio/firstScan'
 import AllocationList from '../components/AllocationList'
 import AllocationBar from '../components/AllocationBar'
 import InFocusPanel from '../components/InFocusPanel'
@@ -163,8 +172,38 @@ export default function DashboardPage({ setPage }: Props) {
   } = useQuery({
     queryKey: queryKeys.portfolio(),
     queryFn: () => fetchPortfolio(),
-    refetchInterval: 30_000,
+    // An empty portfolio is almost always a first scan in progress (AUD-1004):
+    // poll faster so the holdings appear as soon as the snapshot lands.
+    refetchInterval: (query) => (query.state.data && query.state.data.holdings.length === 0 ? 5_000 : 30_000),
   })
+
+  // Only asked while the portfolio is empty, to tell "add an address" from
+  // "your first scan is running" from "the scan found nothing" (AUD-1004).
+  // Sub-keys: WalletsPage/StatusPage keep *infinite* queries under the bare
+  // keys, and sharing a cache entry across the two shapes corrupts both. The
+  // prefix still matches their invalidations.
+  const portfolioEmpty = serverData !== undefined && serverData.holdings.length === 0
+  const walletsQuery = useQuery({
+    queryKey: [...queryKeys.wallets(), 'first-run'],
+    queryFn: () => fetchWallets(),
+    enabled: portfolioEmpty,
+    refetchInterval: portfolioEmpty ? 10_000 : false,
+  })
+  const jobsQuery = useQuery({
+    queryKey: [...queryKeys.jobs(), 'first-run'],
+    queryFn: () => fetchJobs(),
+    enabled: portfolioEmpty,
+    refetchInterval: portfolioEmpty ? 5_000 : false,
+  })
+  const emptyState = firstRunState(walletsQuery.data?.items.length, jobsQuery.data?.items)
+  const emptyNote =
+    emptyState === 'scanning'
+      ? 'First scan in progress'
+      : emptyState === 'idle'
+        ? 'No holdings found yet'
+        : emptyState === 'no-wallets'
+          ? 'No wallets tracked yet'
+          : 'No holdings yet'
 
   // Exclusion toggles the owner has made but the server has not echoed back
   // yet. Holding them here rather than inside AllocationList is what keeps the
@@ -276,7 +315,7 @@ export default function DashboardPage({ setPage }: Props) {
   const uniqueAssetCount = data.allocations.filter((a) => a.included).length
   const trackedNote =
     data.holdings.length === 0
-      ? 'No wallets tracked yet'
+      ? emptyNote
       : pricedCount === data.holdings.length
         ? `All ${data.holdings.length} with a known price`
         : `${pricedCount} of ${data.holdings.length} with a known price`
@@ -289,7 +328,7 @@ export default function DashboardPage({ setPage }: Props) {
   const qualityOk = notices.length === 0 && isComplete && pricedCount === data.holdings.length
   const qualitySummary =
     data.holdings.length === 0
-      ? 'No wallets tracked yet'
+      ? emptyNote
       : notices.length > 0
         ? `${notices.length} ${notices.length === 1 ? 'notice' : 'notices'}`
         : qualityOk
@@ -425,8 +464,29 @@ export default function DashboardPage({ setPage }: Props) {
       )}
 
       {!hasHoldings && (
-        <p role="note" className="alert alert-info mb-16">
-          No holdings found. Add a wallet and run a balance refresh.
+        <p role="note" className="alert alert-info mb-16" data-testid="empty-portfolio-note">
+          {emptyState === 'scanning' ? (
+            <>
+              First scan in progress — audr is searching your addresses for tokens, reading balances and fetching
+              prices. This usually takes a few minutes, and the page fills in by itself.
+            </>
+          ) : emptyState === 'no-wallets' ? (
+            <>
+              No holdings yet.{' '}
+              <button type="button" className="link-button" onClick={() => setPage('wallets')}>
+                Add an address
+              </button>{' '}
+              to start tracking — the first scan starts on its own.
+            </>
+          ) : (
+            <>
+              No holdings found. Check the address on the{' '}
+              <button type="button" className="link-button" onClick={() => setPage('wallets')}>
+                Wallets page
+              </button>{' '}
+              and run a token search and a balance refresh there.
+            </>
+          )}
         </p>
       )}
 

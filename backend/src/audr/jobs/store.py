@@ -555,6 +555,86 @@ async def get_job_params(session: AsyncSession, *, run_id: uuid.UUID) -> dict[st
     return dict(row[0])
 
 
+# ---------------------------------------------------------------------------
+# First scan of a newly added wallet (AUD-1004)
+# ---------------------------------------------------------------------------
+#
+# Adding an address used to enqueue nothing: its ETH balance waited for the
+# hourly balance_scan and its tokens for the *daily* discovery run, so a fresh
+# install showed an empty dashboard for a long time and looked broken. The
+# chain below runs the same three steps an owner would click by hand —
+# discovery -> balance_scan -> quote_refresh (which already enqueues the
+# valuation) — scoped to the new wallet where the step supports a scope.
+#
+# Each link is an ordinary on-demand job carrying ``params.chain``; the handler
+# of a step enqueues the next one. Because the failure requeue (fail_job /
+# _expire_stale_leases) copies ``params`` verbatim, a retried step still
+# continues the chain.
+
+FIRST_SCAN_CHAIN = "first_scan"
+
+
+async def _enqueue_unless_pending(
+    session: AsyncSession, *, kind: JobKind, params: dict[str, Any] | None
+) -> uuid.UUID:
+    """Enqueue *kind* unless an identical-scope request is still ``pending``.
+
+    Only *pending* rows coalesce: an ``in_progress`` run may have started
+    before the data this request is meant to pick up existed (e.g. a quote
+    refresh that began before the new wallet's balances were read).
+    """
+    wallet_id = params.get("wallet_id") if params else None
+    existing = (
+        await session.execute(
+            sa.text(
+                "SELECT id FROM job_run WHERE kind = :kind AND status = 'pending'"
+                " AND ("
+                "   (CAST(:wallet_id AS text) IS NULL AND params ->> 'wallet_id' IS NULL)"
+                "   OR (params ->> 'wallet_id' = CAST(:wallet_id AS text))"
+                " )"
+                " ORDER BY created_at DESC LIMIT 1"
+            ),
+            {"kind": kind.value, "wallet_id": wallet_id},
+        )
+    ).first()
+    if existing is not None:
+        return uuid.UUID(str(existing[0]))
+    return await enqueue_job(session, kind=kind, params=params)
+
+
+async def enqueue_first_scan(session: AsyncSession, *, wallet_id: uuid.UUID) -> uuid.UUID:
+    """Start the first-scan chain for a newly added wallet. Caller commits."""
+    return await _enqueue_unless_pending(
+        session,
+        kind=JobKind.DISCOVERY,
+        params={"wallet_id": str(wallet_id), "chain": FIRST_SCAN_CHAIN},
+    )
+
+
+async def continue_first_scan(
+    session: AsyncSession, *, run_id: uuid.UUID, kind: JobKind
+) -> uuid.UUID | None:
+    """Enqueue the step after *kind* if *run_id* belongs to a first-scan chain.
+
+    Returns the next run's ID, or None when the run is not part of a chain or
+    *kind* is its last link. Caller commits.
+    """
+    params = await get_job_params(session, run_id=run_id)
+    if not params or params.get("chain") != FIRST_SCAN_CHAIN:
+        return None
+    if kind is JobKind.DISCOVERY:
+        return await _enqueue_unless_pending(
+            session,
+            kind=JobKind.BALANCE_SCAN,
+            params={"wallet_id": params.get("wallet_id"), "chain": FIRST_SCAN_CHAIN},
+        )
+    if kind is JobKind.BALANCE_SCAN:
+        # quote_refresh has no wallet scope: it prices every held asset, which
+        # now includes the new wallet's. It enqueues the valuation itself.
+        return await _enqueue_unless_pending(session, kind=JobKind.QUOTE_REFRESH, params=None)
+    return None
+
+
 async def _expire_stale_leases(session: AsyncSession, *, kind: JobKind) -> None:
     """Terminate (not recycle) an in_progress run whose heartbeat has expired.
 

@@ -13,6 +13,8 @@ vi.mock('../api/client', async () => {
     fetchHistory: vi.fn(),
     fetchEvents: vi.fn(),
     fetchAssets: vi.fn(),
+    fetchWallets: vi.fn(),
+    fetchJobs: vi.fn(),
     patchAsset: vi.fn(),
     fetchAlerts: vi.fn(),
     fetchAllowances: vi.fn(),
@@ -37,13 +39,34 @@ vi.mock('../components/InFocusPanel', () => ({
 }))
 
 import DashboardPage from '../pages/DashboardPage'
-import { fetchPortfolio, fetchHistory, fetchEvents, fetchAssets, patchAsset } from '../api/client'
+import { fetchPortfolio, fetchHistory, fetchEvents, fetchAssets, fetchJobs, fetchWallets, patchAsset } from '../api/client'
+import type { JobRun, WalletItem } from '../api/client'
 
 const mockPatchAsset = vi.mocked(patchAsset)
 const mockFetchPortfolio = vi.mocked(fetchPortfolio)
 const mockFetchHistory = vi.mocked(fetchHistory)
 const mockFetchEvents = vi.mocked(fetchEvents)
 const mockFetchAssets = vi.mocked(fetchAssets)
+const mockFetchWallets = vi.mocked(fetchWallets)
+const mockFetchJobs = vi.mocked(fetchJobs)
+
+function walletsResponse(count: number) {
+  return {
+    items: Array.from({ length: count }, (_, i) => ({ id: `w${i}` }) as WalletItem),
+    next_cursor: null,
+    request_id: 'req-1',
+    generated_at: '2026-01-01T00:00:00Z',
+  }
+}
+
+function jobsResponse(items: Partial<JobRun>[]) {
+  return {
+    items: items as JobRun[],
+    next_cursor: null,
+    request_id: 'req-1',
+    generated_at: '2026-01-01T00:00:00Z',
+  }
+}
 
 const EMPTY_ASSETS = {
   items: [],
@@ -215,6 +238,42 @@ describe('DashboardPage', () => {
     mockFetchHistory.mockResolvedValue(EMPTY_HISTORY)
     mockFetchEvents.mockResolvedValue(EMPTY_EVENTS)
     mockFetchAssets.mockResolvedValue(EMPTY_ASSETS)
+    mockFetchWallets.mockResolvedValue(walletsResponse(0))
+    mockFetchJobs.mockResolvedValue(jobsResponse([]))
+  })
+
+  describe('first-run empty state (AUD-1004)', () => {
+    it('asks for an address when no wallet is tracked', async () => {
+      const { container, root } = mountWithData(EMPTY_PORTFOLIO)
+      await flush()
+      const note = container.querySelector('[data-testid="empty-portfolio-note"]')
+      expect(note?.textContent).toMatch(/add an address/i)
+      expect(container.textContent).toContain('No wallets tracked yet')
+      await unmount(container, root)
+    })
+
+    it('says the first scan is running once an address is added', async () => {
+      mockFetchWallets.mockResolvedValue(walletsResponse(1))
+      mockFetchJobs.mockResolvedValue(jobsResponse([{ kind: 'discovery', status: 'pending' }]))
+      const { container, root } = mountWithData(EMPTY_PORTFOLIO)
+      await flush()
+      const note = container.querySelector('[data-testid="empty-portfolio-note"]')
+      expect(note?.textContent).toMatch(/first scan in progress/i)
+      expect(container.textContent).not.toContain('No wallets tracked yet')
+      await unmount(container, root)
+    })
+
+    it('points at the Wallets page when the scans found nothing', async () => {
+      mockFetchWallets.mockResolvedValue(walletsResponse(1))
+      mockFetchJobs.mockResolvedValue(jobsResponse([{ kind: 'balances', status: 'completed' }]))
+      const { container, root } = mountWithData(EMPTY_PORTFOLIO)
+      await flush()
+      const note = container.querySelector('[data-testid="empty-portfolio-note"]')
+      expect(note?.textContent).toMatch(/no holdings found/i)
+      expect(container.textContent).toContain('No holdings found yet')
+      expect(container.textContent).not.toContain('No wallets tracked yet')
+      await unmount(container, root)
+    })
   })
 
   afterEach(() => {

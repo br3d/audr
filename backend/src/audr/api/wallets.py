@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from audr.api.auth import _require_csrf, _require_session
 from audr.auth.models import Session
 from audr.db import get_db
+from audr.jobs.store import enqueue_first_scan
 from audr.wallets.coverage import get_wallet_coverage
 from audr.wallets.models import Wallet
 from audr.wallets.service import (
@@ -165,6 +166,10 @@ async def post_wallet(
             status_code=http_status.HTTP_409_CONFLICT,
             detail="Wallet address already tracked",
         ) from exc
+    # Scan it now rather than at the next hourly/daily schedule tick, so a new
+    # install shows the address's holdings within minutes (AUD-1004).
+    await enqueue_first_scan(db, wallet_id=wallet.id)
+    await db.commit()
     return _wallet_to_out(wallet)
 
 

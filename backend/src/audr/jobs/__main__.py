@@ -27,6 +27,7 @@ from audr.jobs.policy import RetryPolicy, get_shared_rpc_rate_limiter
 from audr.jobs.quotes import handle_quote_refresh
 from audr.jobs.store import (
     JobKind,
+    continue_first_scan,
     enqueue_job,
     fail_job,
     get_job_params,
@@ -102,6 +103,8 @@ async def handle_discovery(session: AsyncSession, run_id: uuid.UUID) -> None:
     """Build ERC-20 discovery candidate lists for all active wallets."""
     wallet_id = await _scoped_wallet_id(session, run_id=run_id)
     await _discover_for_active_wallets(session, run_id=run_id, wallet_id=wallet_id)
+    # A newly added wallet's first scan goes on to read its balances (AUD-1004).
+    await continue_first_scan(session, run_id=run_id, kind=JobKind.DISCOVERY)
     await session.commit()
 
 
@@ -322,6 +325,9 @@ async def handle_balance_scan(session: AsyncSession, run_id: uuid.UUID) -> None:
     # happened to enqueue a valuation of its own — the button looked broken.
     # handle_valuation no-ops with a log line when there are no prices yet.
     await enqueue_job(session, kind=JobKind.VALUATION)
+    # A newly added wallet's first scan goes on to price what it just read
+    # (AUD-1004) — even a degraded scan: the reads that landed deserve prices.
+    await continue_first_scan(session, run_id=run_id, kind=JobKind.BALANCE_SCAN)
 
     logger.info(
         "balance_scan run_id=%s block=%d attempted=%d failed=%d",
