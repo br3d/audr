@@ -26,7 +26,10 @@ export function isScanInFlight(jobs: readonly JobRun[]): boolean {
   return jobs.some((j) => SCAN_KINDS.has(j.kind) && (j.status === 'pending' || j.status === 'running'))
 }
 
-export function firstRunState(walletCount: number | undefined, jobs: readonly JobRun[] | undefined): FirstRunState {
+export function firstRunState(
+  walletCount: number | undefined,
+  jobs: readonly JobRun[] | undefined,
+): FirstRunState {
   if (walletCount === undefined) return 'unknown'
   if (walletCount === 0) return 'no-wallets'
   if (jobs === undefined) return 'unknown'

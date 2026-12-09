@@ -39,7 +39,15 @@ vi.mock('../components/InFocusPanel', () => ({
 }))
 
 import DashboardPage from '../pages/DashboardPage'
-import { fetchPortfolio, fetchHistory, fetchEvents, fetchAssets, fetchJobs, fetchWallets, patchAsset } from '../api/client'
+import {
+  fetchPortfolio,
+  fetchHistory,
+  fetchEvents,
+  fetchAssets,
+  fetchJobs,
+  fetchWallets,
+  patchAsset,
+} from '../api/client'
 import type { JobRun, WalletItem } from '../api/client'
 
 const mockPatchAsset = vi.mocked(patchAsset)
@@ -406,6 +414,9 @@ describe('DashboardPage', () => {
   describe('data quality summary', () => {
     it('always shows a tracked-holdings note, even with zero holdings', async () => {
       const { container, root } = mountWithData(EMPTY_PORTFOLIO)
+      // Neutral until the wallet count answers (AUD-1004), then specific.
+      expect(container.textContent).toMatch(/no holdings yet/i)
+      await flush()
       expect(container.textContent).toMatch(/no wallets tracked yet/i)
       await unmount(container, root)
     })

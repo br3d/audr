@@ -467,8 +467,8 @@ export default function DashboardPage({ setPage }: Props) {
         <p role="note" className="alert alert-info mb-16" data-testid="empty-portfolio-note">
           {emptyState === 'scanning' ? (
             <>
-              First scan in progress — audr is searching your addresses for tokens, reading balances and fetching
-              prices. This usually takes a few minutes, and the page fills in by itself.
+              First scan in progress — audr is searching your addresses for tokens, reading balances and
+              fetching prices. This usually takes a few minutes, and the page fills in by itself.
             </>
           ) : emptyState === 'no-wallets' ? (
             <>
