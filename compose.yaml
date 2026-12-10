@@ -25,7 +25,7 @@ name: audr
 # AUD-546). So when this pin and VERSION disagree, read it as: the release VERSION
 # names is cut but its dispatch has not run, and promote-image.py closes the gap
 # once it does. See docs/releases.md.
-x-backend-image: &backend_image ghcr.io/br3d/audr-backend:0.5.0
+x-backend-image: &backend_image ghcr.io/br3d/audr-backend:0.5.1
 
 services:
   db:
