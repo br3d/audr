@@ -10,6 +10,7 @@ that are not wallet-scoped, and 404s on an unknown wallet id.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncGenerator
 
 import httpx
@@ -203,3 +204,58 @@ async def test_trigger_job_unknown_wallet_id_404s(
         headers={"x-csrf-token": csrf},
     )
     assert r.status_code == 404
+
+
+@pytest.mark.integration
+async def test_manual_discovery_chains_into_a_balance_scan(
+    auth_client: tuple[httpx.AsyncClient, str],
+    db_session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """AUD-1005: "Discover tokens" alone read no balances, so the tokens it found
+    stayed off the dashboard until the next hourly balance_scan. A manual
+    discovery request — global or wallet-scoped — now rides the first-scan
+    chain (discovery -> balance_scan -> quote_refresh), and a repeated global
+    request still coalesces onto the pending one even though its params are
+    no longer NULL.
+    """
+    from audr.jobs.store import FIRST_SCAN_CHAIN
+    from audr.wallets.coverage import get_wallet_coverage
+
+    c, csrf = auth_client
+    wallet_id = await _add_wallet(c, csrf, address=_WALLET_A)
+    async with db_session_factory() as session:
+        # Drop the wallet's own first-scan request so the manual ones are new.
+        await session.execute(text("DELETE FROM job_run"))
+        await session.commit()
+
+    first = await c.post(f"{_V1}/jobs", json={"kind": "discovery"}, headers={"x-csrf-token": csrf})
+    assert first.status_code == 202, first.text
+    assert first.json()["coalesced"] is False
+    again = await c.post(f"{_V1}/jobs", json={"kind": "discovery"}, headers={"x-csrf-token": csrf})
+    assert again.json() == {"run_id": first.json()["run_id"], "coalesced": True}
+
+    scoped = await c.post(
+        f"{_V1}/jobs",
+        json={"kind": "discovery", "wallet_id": wallet_id},
+        headers={"x-csrf-token": csrf},
+    )
+    assert scoped.json()["coalesced"] is False
+
+    # Manual balance refreshes are unchanged: no chain.
+    bal = await c.post(f"{_V1}/jobs", json={"kind": "balances"}, headers={"x-csrf-token": csrf})
+    assert bal.status_code == 202
+
+    async with db_session_factory() as session:
+        rows = {
+            str(r[0]): r[1] for r in await session.execute(text("SELECT id, params FROM job_run"))
+        }
+        assert rows[first.json()["run_id"]] == {"chain": FIRST_SCAN_CHAIN}
+        assert rows[scoped.json()["run_id"]] == {"wallet_id": wallet_id, "chain": FIRST_SCAN_CHAIN}
+        assert rows[bal.json()["run_id"]] is None
+
+        # Wallet coverage still sees the (now non-NULL-params) global run.
+        await session.execute(
+            text("DELETE FROM job_run WHERE id <> :id"), {"id": first.json()["run_id"]}
+        )
+        coverage = await get_wallet_coverage(session, [uuid.UUID(wallet_id)])
+        assert uuid.UUID(wallet_id) in coverage

@@ -571,6 +571,9 @@ async def get_job_params(session: AsyncSession, *, run_id: uuid.UUID) -> dict[st
 # _expire_stale_leases) copies ``params`` verbatim, a retried step still
 # continues the chain.
 
+# A manual "Discover tokens" request rides the same chain (AUD-1005): discovery
+# alone reads no balances, so without the follow-up the tokens it just found
+# stayed invisible until the next scheduled balance_scan.
 FIRST_SCAN_CHAIN = "first_scan"
 
 

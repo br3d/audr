@@ -19,7 +19,7 @@ from audr.auth.models import Session
 from audr.auth.service import AuthenticationError
 from audr.db import get_db
 from audr.jobs.quotes import get_quote_status
-from audr.jobs.store import JobKind, enqueue_job, get_worker_heartbeat
+from audr.jobs.store import FIRST_SCAN_CHAIN, JobKind, enqueue_job, get_worker_heartbeat
 from audr.operations.exports import (
     export_current_portfolio,
     export_full_history,
@@ -595,14 +595,14 @@ async def trigger_job(
 
     # Coalesce if a run of the same kind AND the same scope is already queued
     # or running — the worker will pick up the existing request; no need to
-    # stack another. A global run (params IS NULL) and a per-wallet run never
-    # match each other, and two different wallet ids never match each other.
+    # stack another. A global run (no wallet_id in params) and a per-wallet run
+    # never match each other, and two different wallet ids never match each other.
     existing = await db.execute(
         sa.text(
             "SELECT id FROM job_run WHERE kind = :kind"
             " AND status IN ('pending', 'in_progress')"
             " AND ("
-            "   (CAST(:wallet_id AS text) IS NULL AND params IS NULL)"
+            "   (CAST(:wallet_id AS text) IS NULL AND params ->> 'wallet_id' IS NULL)"
             "   OR (params ->> 'wallet_id' = CAST(:wallet_id AS text))"
             " )"
             " ORDER BY created_at DESC LIMIT 1"
@@ -613,7 +613,15 @@ async def trigger_job(
     if existing_row is not None:
         return JobRef(run_id=str(existing_row[0]), coalesced=True)
 
-    params = {"wallet_id": wallet_id_str} if wallet_id_str is not None else None
+    params: dict[str, Any] | None = (
+        {"wallet_id": wallet_id_str} if wallet_id_str is not None else None
+    )
+    if job_kind is JobKind.DISCOVERY:
+        # AUD-1005: discovery only records which catalog tokens to watch; it
+        # reads no balances. On its own, "Discover tokens: complete" showed the
+        # same ETH-only dashboard until the next hourly balance_scan. Run the
+        # same discovery -> balance_scan -> quote_refresh chain as a new wallet.
+        params = {**(params or {}), "chain": FIRST_SCAN_CHAIN}
     run_id = await enqueue_job(db, kind=job_kind, params=params)
     await db.commit()
     return JobRef(run_id=str(run_id), coalesced=False)

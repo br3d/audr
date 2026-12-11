@@ -44,7 +44,8 @@ async def get_wallet_coverage(
                 sa.text(
                     "SELECT status, completed_at FROM job_run"
                     " WHERE kind = 'discovery' AND status <> 'cancelled'"
-                    " AND (params IS NULL OR params ->> 'wallet_id' = CAST(:wid AS text))"
+                    " AND (params ->> 'wallet_id' IS NULL"
+                    "      OR params ->> 'wallet_id' = CAST(:wid AS text))"
                     " ORDER BY created_at DESC, id DESC LIMIT 1"
                 ),
                 {"wid": str(wid)},
