@@ -19,29 +19,29 @@
     "check:api-types": "bash tools/openapi-codegen/generate.sh --check"
   },
   "dependencies": {
-    "@tanstack/react-query": "5.104.0",
+    "@tanstack/react-query": "5.108.8",
     "decimal.js": "10.6.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "react-is": "19.3.0",
-    "recharts": "3.10.1"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-is": "19.3.1",
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@playwright/test": "1.63.0",
-    "@types/node": "26.6.4",
-    "@types/react": "19.3.0",
+    "@playwright/test": "1.66.1",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.1.1",
-    "@vitest/coverage-v8": "5.0.3",
-    "eslint": "10.13.0",
-    "eslint-config-prettier": "10.1.8",
-    "globals": "17.13.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "globals": "17.15.0",
     "jsdom": "30.1.1",
-    "prettier": "3.9.10",
-    "typescript": "7.0.2",
-    "typescript-eslint": "8.72.0",
-    "vite": "8.3.2",
-    "vitest": "5.0.3"
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "typescript-eslint": "8.76.0",
+    "vite": "8.4.4",
+    "vitest": "5.1.2"
   }
 }
