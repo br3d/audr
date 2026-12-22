@@ -38,7 +38,7 @@
 # compose.yaml) carry today's. Dependabot will propose node's bump on its weekly
 # run like any other; take it once there is a mirror, and move
 # compose.test.yaml's `frontend-tests` in the same commit.
-FROM node:22-alpine@sha256:2c752226d477b4a886378baa95b9af252be59301b725fdb0b7e15208131505a8 AS frontend-builder
+FROM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS frontend-builder
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci
